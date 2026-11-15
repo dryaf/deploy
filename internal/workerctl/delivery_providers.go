@@ -140,10 +140,12 @@ func deliveryProviderPredecessor(d *safefs.Directory, j OperationJournal) (Opera
 	if validateOperationJournal(j) != nil || !deliveryProviderJournal(j) {
 		return prior, fmt.Errorf("invalid delivery provider coordinator")
 	}
-	if err := d.ReadJSON("history/"+j.Pins.PreviousOperation+".json", &prior); err != nil {
+	var err error
+	prior, err = readTransitionPredecessor(d, j)
+	if err != nil {
 		return prior, err
 	}
-	if validateOperationJournal(prior) != nil || !prior.Complete || prior.ID != j.Pins.PreviousOperation || prior.Digest() != j.Pins.Previous || !deliveryPolicyCandidate(prior, deliveryProviderKind(j)) {
+	if !deliveryPolicyCandidate(prior, deliveryProviderKind(j)) {
 		return prior, fmt.Errorf("provider rotation lost delivery predecessor")
 	}
 	before, err := readDeliveryPolicyDeclaration(d, prior, deliveryProviderKind(j))
@@ -273,6 +275,23 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 	}
 	if commandDeliveryPolicyJournal(current) && current.Complete && isCommandDeliveryPolicy(l.kind) {
 		return result, false, nil
+	}
+	if current.Complete && deliveryDeclarationJournal(current) && !isCommandDeliveryPolicy(l.kind) && deliveryProviderKind(current) == l.kind && current.Pins.DesiredHash == r.DesiredHash {
+		before, e := readDeliveryPolicyDeclaration(d, current, l.kind)
+		if e != nil {
+			return result, true, e
+		}
+		oldFull, e := before.Fingerprint()
+		if e != nil {
+			return result, true, e
+		}
+		newFull, e := r.Desired.Fingerprint()
+		if e != nil {
+			return result, true, e
+		}
+		if oldFull != newFull {
+			return continueEquivalentDeclaration(ctx, r, p, d, current, before, l)
+		}
 	}
 	completedDeclarationChanged := deliveryDeclarationJournal(current) && current.Complete && current.Pins.DesiredHash != r.DesiredHash
 	if deliveryDeclarationJournal(current) && current.Complete {
@@ -541,7 +560,8 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 			return result, true, e
 		}
 	}
-	completed, err := (JournalCoordinator{Directory: d}).Apply(ctx, deliveryOutputPins(prior, r.Desired, r.DesiredHash), []LifecycleStep{step})
+	kind := legacyTransitionKind(OperationJournal{Children: []ChildReference{{Name: step.Name()}}})
+	completed, err := (JournalCoordinator{Directory: d, Kind: kind}).Apply(ctx, deliveryOutputPins(prior, r.Desired, r.DesiredHash), []LifecycleStep{step})
 	if err != nil {
 		return result, true, err
 	}
@@ -578,6 +598,34 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 	}
 	result, err = advanceNotificationDelivery(ctx, r, p, d, completed, result, l.delivery)
 	return result, true, err
+}
+
+// A completed equivalent declaration remains the canonical gateway receipt
+// after independently applied backup-only policy. Validate the actual backup
+// head and unchanged gateway rather than falling back to consumer enrollment.
+func continueEquivalentDeclaration(ctx context.Context, r ControlRequest, p ResolvedPaths, d *safefs.Directory, j OperationJournal, before config.DesiredWorkers, l deliveryProviderLifecycle) (ControlResult, bool, error) {
+	out := ControlResult{Version: 1}
+	if j.Pins.DesiredScope != 1 || r.DesiredScope != 1 || j.Pins.UID != r.Facts.UID || j.Pins.Home != r.Facts.Home || j.Pins.Worker != r.Worker || j.Pins.Artifacts["helper"] != r.HelperSHA256 || j.Pins.Installations["notification-worker"] != p.Installation || j.Pins.Installations["state"] != p.State || j.Pins.Installations["runtime"] != p.Runtime {
+		return out, true, fmt.Errorf("declaration continuation requires unchanged target, paths and helper")
+	}
+	if err := reviewDeliveryBackup(ctx, r, before, j.Pins.DesiredHash, l.kind, l); err != nil {
+		return out, true, err
+	}
+	if err := l.inputs(ctx, r, p, d, j); err != nil {
+		return out, true, err
+	}
+	o, err := l.inspect(ctx, p.Installation)
+	if err != nil {
+		return out, true, err
+	}
+	if o.Phase != "complete" || o.Unbound || protocol.Hash(o.Manifest) != j.Children[0].Receipt {
+		return out, true, fmt.Errorf("equivalent declaration gateway changed")
+	}
+	if err := verifyDeliveryProviderReceipt(d, j, o.Manifest, l.scopeInspect); err != nil {
+		return out, true, err
+	}
+	out.State, out.Code, out.Next, out.Identity = "reporting_connected", "ok", "applied backup-only policy verified; original gateway declaration, delivery qualification and reporting owner retained", &o.Manifest.Identity
+	return out, true, nil
 }
 
 // A pending backup scope cannot be inspected as an earlier completed scope.
@@ -879,47 +927,60 @@ func (s *deliveryProviderStep) Run(ctx context.Context, op string) error {
 			s.manifest = m
 			return protocol.Hash(m), nil
 		}
-		pause, e := s.pauseReceipt(op)
-		if errors.Is(e, os.ErrNotExist) {
-			r := install.DeliveryPauseRequest{Root: s.p.Installation, ManifestHash: protocol.Hash(v.Before)}
-			var complete bool
-			pause, complete, e = s.l.inspectPause(ctx, r)
-			if e == nil && !complete {
-				pause, e = s.l.pause(ctx, r)
-			}
-			if e == nil {
-				e = validateDeliveryPolicyPause(v.Before, pause, v.Kind)
-			}
-			if e == nil {
-				e = s.d.WriteJSON("delivery-provider-pause-"+op+".json", pause, false)
+		var pause, m install.ManagedManifest
+		checkpoint := func(name string) func() error {
+			return func() error {
+				if s.l.boundary != nil {
+					return s.l.boundary(name)
+				}
+				return nil
 			}
 		}
-		if e != nil {
-			return "", e
+		if err := runTransitionPhases(ctx, []transitionPhase{
+			{Name: "stop", Apply: func(context.Context) error {
+				var e error
+				pause, e = s.pauseReceipt(op)
+				if errors.Is(e, os.ErrNotExist) {
+					r := install.DeliveryPauseRequest{Root: s.p.Installation, ManifestHash: protocol.Hash(v.Before)}
+					var complete bool
+					pause, complete, e = s.l.inspectPause(ctx, r)
+					if e == nil && !complete {
+						pause, e = s.l.pause(ctx, r)
+					}
+					if e == nil {
+						e = validateDeliveryPolicyPause(v.Before, pause, v.Kind)
+					}
+					if e == nil {
+						e = s.d.WriteJSON("delivery-provider-pause-"+op+".json", pause, false)
+					}
+				}
+				if e != nil {
+					return e
+				}
+				return nil
+			}, Checkpoint: checkpoint("delivery-provider-paused")},
+			{Name: "apply", Apply: func(context.Context) error {
+				var done bool
+				var e error
+				m, done, e = s.l.inspectRotate(ctx, s.spec(op), protocol.Hash(pause))
+				if e != nil {
+					return e
+				}
+				if !done {
+					m, e = s.l.rotate(ctx, s.spec(op), protocol.Hash(pause))
+					if e != nil {
+						return e
+					}
+				}
+				return nil
+			}, Checkpoint: func() error { return nil }},
+			{Name: "verify", Apply: func(context.Context) error {
+				return validateDeliveryProviderManifest(v, m)
+			}, Checkpoint: checkpoint("delivery-provider-rotated")},
+		}); err != nil {
+			return "", err
 		}
-		if s.l.boundary != nil {
-			if e = s.l.boundary("delivery-provider-paused"); e != nil {
-				return "", e
-			}
-		}
-		m, done, e := s.l.inspectRotate(ctx, s.spec(op), protocol.Hash(pause))
-		if e != nil {
-			return "", e
-		}
-		if !done {
-			m, e = s.l.rotate(ctx, s.spec(op), protocol.Hash(pause))
-			if e != nil {
-				return "", e
-			}
-		}
-		if e = validateDeliveryProviderManifest(v, m); e != nil {
-			return "", e
-		}
-		if s.l.boundary != nil {
-			if e = s.l.boundary("delivery-provider-rotated"); e != nil {
-				return "", e
-			}
-		}
+
 		s.manifest = m
 		return protocol.Hash(m), nil
 	})

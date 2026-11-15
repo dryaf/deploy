@@ -112,6 +112,11 @@ func renderWorkerUnits(c WorkerInstallation, paths WorkerUnitPaths, image, relay
 			b.WriteString("RequiresMountsFor=" + unitQuote(c.Policy.Storage.RequireMount) + "\nConditionPathIsMountPoint=" + unitQuote(c.Policy.Storage.RequireMount) + "\n")
 		}
 		b.WriteString("\n[Container]\nImage=" + image + "\nPull=never\nReadOnly=true\nNoNewPrivileges=true\nDropCapability=ALL\nPodmanArgs=--security-opt=seccomp=unconfined\nTmpfs=/tmp:rw,size=128m,nosuid,nodev\nLabel=io.deploy.managed-by=deploy\nLabel=io.deploy.role=" + role + "\nLabel=io.deploy.service=" + name + "\n")
+		if name == "deploy-backup" {
+			// Match setup's nested validator profile. Systemd supplies the worker
+			// account's nonzero UID/GID; archive ownership stays with that account.
+			b.WriteString("UserNS=keep-id\nUser=%U\nGroup=%G\nPodmanArgs=--security-opt=unmask=/proc/*\n")
+		}
 		for _, mount := range mounts {
 			b.WriteString("Volume=" + strconv.Quote(strings.ReplaceAll(mount, "%", "%%")) + "\n")
 		}

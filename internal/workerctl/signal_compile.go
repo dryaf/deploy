@@ -11,6 +11,7 @@ import (
 	"github.com/dryaf/deploy/internal/notification/install"
 	"github.com/dryaf/deploy/internal/notification/provider"
 	"github.com/dryaf/deploy/internal/notification/relay"
+	"github.com/dryaf/deploy/internal/notification/signalaccount"
 )
 
 // CompileFreshSignalNotification compiles direct-alert profiles from the exact
@@ -73,6 +74,9 @@ func compileDirectSignalNotification(d config.DesiredWorkers, paths ResolvedPath
 	}
 	recipient, err := value("signal_recipient")
 	if err != nil {
+		return zero, err
+	}
+	if err := signalaccount.ValidateNativeRecipient(signalaccount.NativeVersion, recipient); err != nil {
 		return zero, err
 	}
 	profiles := map[string]provider.Profile{"signal": {Kind: "signal", Socket: resolved.Socket, Destination: relay.Destination(account, recipient)}}

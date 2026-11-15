@@ -799,11 +799,16 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 		if image == "" {
 			continue
 		}
-		if _, err := process.LimitedOutput(exec.Command("podman", "pull", "--quiet", image), 15*time.Minute, 64<<10); err != nil {
+		// Exact, preloaded images must work without a reachable registry. The
+		// self-test below still verifies the image and its embedded helper.
+		if _, err := process.LimitedOutput(exec.Command("podman", "pull", "--policy=missing", "--quiet", image), 15*time.Minute, 64<<10); err != nil {
 			return fmt.Errorf("pinned runtime image pull failed")
 		}
 	}
-	probe := exec.Command("podman", "run", "--rm", "--pull=never", "--network=none", "--cap-drop=all", "--security-opt=no-new-privileges", "--security-opt=seccomp=unconfined", "--read-only", "--tmpfs=/tmp:rw,size=128m", "--memory=512m", "--pids-limit=256", "--entrypoint=/usr/local/bin/deploy", request.Image, "__worker_selftest")
+	// A nonzero mapped UID permits nested user namespaces without SETFCAP.
+	// Bubblewrap creates its own private proc mount; inherited proc masks would
+	// prevent that mount even though the outer container has a private PID namespace.
+	probe := exec.Command("podman", "run", "--rm", "--pull=never", "--network=none", "--userns=keep-id", fmt.Sprintf("--user=%d:%d", os.Getuid(), os.Getgid()), "--cap-drop=all", "--security-opt=no-new-privileges", "--security-opt=seccomp=unconfined", "--security-opt=unmask=/proc/*", "--read-only", "--tmpfs=/tmp:rw,size=128m", "--memory=512m", "--pids-limit=256", "--entrypoint=/usr/local/bin/deploy", request.Image, "__worker_selftest")
 	proof, err := process.LimitedOutput(probe, 2*time.Minute, 4096)
 	if err != nil {
 		return fmt.Errorf("rootless image/SQLite/sandbox self-test failed")

@@ -14,8 +14,9 @@ configuration example; advanced recovery procedures are listed separately.
 | Choose directories or import an existing installation | [Paths](workers/paths.md), [import and adoption](workers/import.md) |
 | Repair, migrate or retire an installation | [Administration](administration/README.md) |
 | Run an internal PDF service | [Gotenberg example](examples/gotenberg.md) |
-| Understand current limitations and future work | [Roadmap](roadmap.md) |
+| Understand release support and remaining work | [First-release scope](plans/first-release.md), [roadmap](roadmap.md) |
 | Develop or test Deploy | [Development](development/README.md), [validation](development/validation.md) |
+| Build the separate Go/CGO Signal backend | [Native Signal transport](design/signal-native.md) |
 
 Copyable YAML, JSON and scripts remain under [`examples/`](../examples).
 Run repository-relative commands from the repository root unless a guide says

@@ -1,5 +1,10 @@
 # Raspberry Pi status LEDs
 
+Fixed initial mappings and qualified output toggles are optional and require
+physical qualification. Production remapping, daemon/device replacement and
+recovered mappings are outside the first-release contract. See the
+[first-release scope](../plans/first-release.md).
+
 Examples and supporting files: [repository examples](../../examples/workers).
 Run repository-relative commands from the repository root unless stated otherwise.
 

@@ -1,5 +1,10 @@
 # Worker setup and configuration
 
+The first release focuses on backups and Telegram alerts with one shared gateway
+and backup on the same host/UID. Commands, Signal and fixed LEDs are optional
+previews; recovered policy updates and combined migration families are deferred. See the
+[first-release scope](../plans/first-release.md).
+
 For a first installation, follow [getting started](../getting-started.md).
 This guide is a reference for short commands, configuration changes and lifecycle
 behavior. Example files remain in [examples/workers](../../examples/workers);
@@ -175,6 +180,20 @@ YAML and supported daemon/device combinations.
 
 ## Local artifact bundles
 
+For the core backup/Telegram release, supply verified image references and use:
+
+```sh
+WORKER_BACKUP_IMAGE_AMD64=registry.example/backup@sha256:VERIFIED_AMD64_MANIFEST \
+WORKER_BACKUP_IMAGE_ARM64=registry.example/backup@sha256:VERIFIED_ARM64_MANIFEST \
+WORKER_RELEASE=first-release-candidate make first-release-bundle
+```
+
+Use real manifest digests; the placeholders above deliberately fail validation.
+This gate requires both static helpers and backup images; Signal/relay/LED inputs
+are optional and verified if supplied. `WORKER_BUNDLE_DIR` selects a separate
+output directory when desired. The normal development command remains:
+
+
 ```sh
 make worker-bundle
 ```
@@ -209,6 +228,34 @@ Missing or incompatible inputs fail before catalog publication. This checks
 packaging completeness; it does not download/push images or qualify a release on
 a Pi or with a provider. Copy the whole bundle directory when moving a catalog;
 retain its referenced digest-named files.
+
+To make an offline image kit, the exact single-platform image instances must
+already be present in local Podman; export also requires Skopeo to preserve the
+original manifest digests. Run `make first-release-image-kit` with the
+same inputs. It exports content-addressed OCI archives and an `images.json`
+manifest alongside the catalog. Export/verification checks the image platform,
+original manifest/config/layer digests, whole archive checksums and exact catalog.
+It does not pull, push or load images. Verify a copied kit with:
+
+```sh
+python3 scripts/package-worker-images.py /path/to/workers --verify-only
+```
+
+Before an offline installation, copy the matching architecture's OCI archive to
+the target and explicitly run `podman load --input /absolute/backup-ARCH-DIGEST.oci.tar`
+as the worker user. Confirm the loaded image matches `images.json` and the catalog
+reference before applying YAML. Copy the whole catalog/helper directory to the
+operator machine and set `artifacts.catalog`, or place `workers/catalog.json`
+beside the CLI. Image loading is an explicit operator provisioning step, not an
+automatic effect of apply. A catalog without archives still needs registry access.
+
+The repository's `packaging/backup-worker/base.lock.json` pins the Debian base
+and snapshot used by `make backup-images`. `BACKUP_IMAGE_NAME` selects a local
+manifest name; builds also tag its per-architecture instances with `-amd64` and
+`-arm64`. `BACKUP_ARCHITECTURES` can select one native architecture. Cross-builds
+need an appropriately isolated emulator or a native builder. No build publishes
+images or establishes native execution qualification.
+
 
 A bundle can be placed in `workers/` beside the CLI, selected explicitly with
 `artifacts.catalog`, or used from `dist/workers` during development. Catalog paths

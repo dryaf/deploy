@@ -67,15 +67,28 @@ func run() error {
 	if complete != "" && complete != "0" && complete != "1" {
 		return fmt.Errorf("WORKER_BUNDLE_COMPLETE must be 0 or 1")
 	}
-	_, missing, err := workerctl.AssembleBundle("dist/workers", c, complete == "1")
+	directory := os.Getenv("WORKER_BUNDLE_DIR")
+	if directory == "" {
+		directory = "dist/workers"
+	}
+	assemble := workerctl.AssembleBundle
+	profile := os.Getenv("WORKER_BUNDLE_PROFILE")
+	switch profile {
+	case "", "full":
+	case "core":
+		assemble = workerctl.AssembleCoreBundle
+	default:
+		return fmt.Errorf("WORKER_BUNDLE_PROFILE must be core or full")
+	}
+	_, missing, err := assemble(directory, c, complete == "1")
 	if err != nil {
 		return err
 	}
-	fmt.Println("Local worker bundle: dist/workers/catalog.json")
+	fmt.Println("Local worker bundle:", filepath.Join(directory, "catalog.json"))
 	if len(missing) > 0 {
 		fmt.Println("Partial development bundle; missing:", strings.Join(missing, ", "))
 	} else {
-		fmt.Println("All packaging inputs present. Live, hardware and VM qualification remain separate.")
+		fmt.Println("Selected profile packaging inputs present. Image references require registry access or exact preloading. Live qualification remains separate.")
 	}
 	return nil
 }

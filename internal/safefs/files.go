@@ -54,27 +54,51 @@ func (d *Directory) File() *os.File { return d.file }
 func (d *Directory) Close() error { return d.file.Close() }
 
 func (d *Directory) Open(relative string, flags int, mode uint32) (*os.File, error) {
+	return d.open(relative, flags, mode, false)
+}
+
+func (d *Directory) open(relative string, flags int, mode uint32, retryRead bool) (*os.File, error) {
 	if relative == "" || filepath.IsAbs(relative) || filepath.Clean(relative) != relative || relative == ".." || strings.HasPrefix(relative, "../") {
 		return nil, fmt.Errorf("invalid managed relative path")
 	}
-	fd, err := openAt(int(d.file.Fd()), relative, flags, mode)
-	if err != nil {
-		return nil, err
-	}
-	f := os.NewFile(uintptr(fd), filepath.Join(d.file.Name(), relative))
-	if flags&unix.O_DIRECTORY == 0 {
+	return openCheckedManagedFile(flags, retryRead, func() (*os.File, error) {
+		fd, err := openAt(int(d.file.Fd()), relative, flags, mode)
+		if err != nil {
+			return nil, err
+		}
+		return os.NewFile(uintptr(fd), filepath.Join(d.file.Name(), relative)), nil
+	})
+}
+
+// An atomic replacement can unlink a safely opened inode before fstat. Reopen
+// the current path for bounded JSON reads, repeating openat2 and every check.
+// Direct opens (including lock acquisition) keep their original inode semantics.
+func openCheckedManagedFile(flags int, retryRead bool, open func() (*os.File, error)) (*os.File, error) {
+	readOnly := retryRead && flags&(unix.O_WRONLY|unix.O_RDWR|unix.O_CREAT|unix.O_TRUNC|unix.O_EXCL) == 0
+	for attempt := 0; ; attempt++ {
+		f, err := open()
+		if err != nil {
+			return nil, err
+		}
+		if flags&unix.O_DIRECTORY != 0 {
+			return f, nil
+		}
 		info, e := f.Stat()
 		if e != nil {
 			f.Close()
 			return nil, e
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
+		if info.Mode().IsRegular() && ok && stat.Nlink == 0 && readOnly && attempt < 2 {
+			f.Close()
+			continue
+		}
 		if !info.Mode().IsRegular() || !ok || stat.Nlink != 1 || info.Mode().Perm()&0022 != 0 {
 			f.Close()
 			return nil, fmt.Errorf("unsafe managed file type, permissions or hardlink")
 		}
+		return f, nil
 	}
-	return f, nil
 }
 
 func (d *Directory) Sub(relative string) (*Directory, error) {
@@ -116,7 +140,7 @@ func (d *Directory) Mkdir(relative string) error {
 }
 
 func (d *Directory) ReadJSON(relative string, dest any) error {
-	f, err := d.Open(relative, unix.O_RDONLY|unix.O_NONBLOCK, 0)
+	f, err := d.open(relative, unix.O_RDONLY|unix.O_NONBLOCK, 0, true)
 	if err != nil {
 		return err
 	}

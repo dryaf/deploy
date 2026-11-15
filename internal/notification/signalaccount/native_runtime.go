@@ -35,7 +35,7 @@ type nativeOwnerIntent struct {
 }
 
 func (b NativeServiceBinding) validate(path string) error {
-	if b.Version != 1 || !filepath.IsAbs(b.ServiceRoot) || filepath.Clean(b.ServiceRoot) != b.ServiceRoot || b.ServiceRoot == "/" || strings.ContainsAny(b.ServiceRoot, "\x00\r\n") || b.ServiceRoot == path || strings.HasPrefix(b.ServiceRoot, path+"/") || strings.HasPrefix(path, b.ServiceRoot+"/") || !protocol.ValidToken(b.Account) || !safefs.ValidID(b.LinkOperation, "n") || b.CLIVersion != "0.14.9" {
+	if b.Version != 1 || !filepath.IsAbs(b.ServiceRoot) || filepath.Clean(b.ServiceRoot) != b.ServiceRoot || b.ServiceRoot == "/" || strings.ContainsAny(b.ServiceRoot, "\x00\r\n") || b.ServiceRoot == path || strings.HasPrefix(b.ServiceRoot, path+"/") || strings.HasPrefix(path, b.ServiceRoot+"/") || !protocol.ValidToken(b.Account) || !safefs.ValidID(b.LinkOperation, "n") || !SupportedNativeVersion(b.CLIVersion) {
 		return fmt.Errorf("invalid fresh Signal service binding")
 	}
 	for _, hash := range []string{b.ServiceHash, b.LinkHash, b.CLISHA256} {
@@ -343,6 +343,19 @@ func (r *NativeRuntime) AccountIdentity() (string, error) {
 		return "", err
 	}
 	return r.binding.Account, nil
+}
+
+// CLIVersion returns the version actually retained by this account's service.
+func (r *NativeRuntime) CLIVersion() (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("native Signal runtime is closed")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.check(); err != nil {
+		return "", err
+	}
+	return r.binding.CLIVersion, nil
 }
 func (r *NativeRuntime) Close() {
 	if r == nil {

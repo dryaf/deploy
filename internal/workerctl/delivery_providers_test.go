@@ -387,7 +387,7 @@ func TestDeliveryProvidersCoordinateRepeatedRotationAndQualification(t *testing.
 					}
 					changed = f.r
 					changed.Inputs = maps.Clone(f.r.Inputs)
-					changed.Inputs["signal_recipient"] = []byte("+19995550101")
+					changed.Inputs["signal_recipient"] = []byte("99999999-9999-4999-8999-999999999999")
 					if _, _, e := reconcileDeliveryProviders(ctx, changed, f.paths, "/helper", l); e == nil || nativeResumes != priorResumes || !reflect.DeepEqual(retained, planTree(t, f.paths.Control)) {
 						t.Fatal("changed Signal recipient resumed effects", e)
 					}

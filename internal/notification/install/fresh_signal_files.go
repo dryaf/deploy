@@ -9,6 +9,7 @@ import (
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
 	"github.com/dryaf/deploy/internal/notification/relay"
+	"github.com/dryaf/deploy/internal/notification/signalaccount"
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
@@ -130,7 +131,9 @@ func checkFreshSignalFiles(d *safefs.Directory, m FreshSignalManifest, published
 	if _, err := provider.ReadSecret(filepath.Join(m.Spec.Root, "account")); err != nil {
 		return err
 	}
-	if _, err := provider.ReadSecret(filepath.Join(m.Spec.Root, "recipient")); err != nil {
+	if recipient, err := provider.ReadSecret(filepath.Join(m.Spec.Root, "recipient")); err != nil {
+		return err
+	} else if err := signalaccount.ValidateNativeRecipient(m.Spec.CLIVersion, recipient); err != nil {
 		return err
 	}
 	if published {

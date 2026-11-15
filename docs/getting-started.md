@@ -43,8 +43,11 @@ make worker-bundle
 This creates a **partial development bundle** in `dist/workers`. Backup image
 references and, for Signal, native Signal artifacts must be supplied separately.
 Follow [artifact bundles](workers/README.md#local-artifact-bundles) before applying
-the configuration. A complete ready-to-install release bundle is still roadmap
-work. Building ARM64 executables does not qualify a Pi installation.
+the configuration. The strict core gate is `make first-release-bundle` with verified backup image
+references for both architectures. `make first-release-image-kit` also exports
+locally available images for explicit offline preloading. See the
+[first-release scope](plans/first-release.md). Building ARM64 executables does not
+qualify a Pi installation.
 
 ## 3. Write `server.yaml`
 

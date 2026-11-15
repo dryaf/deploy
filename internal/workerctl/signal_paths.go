@@ -34,7 +34,7 @@ func ResolveSignalPaths(p config.ProviderDeclaration, paths ResolvedPaths, home,
 	r.Inbox = filepath.Join(filepath.Dir(paths.State), "signal-inbox")
 	r.Service = filepath.Join(paths.Data, "signal", "service")
 	r.Control = filepath.Join(paths.Control, "signal")
-	r.Executable = filepath.Join(paths.Data, "signal", "artifacts", cliHash, "signal-cli")
+	r.Executable = filepath.Join(paths.Data, "signal", "artifacts", cliHash, "deploy-signal-native")
 	var err error
 	if p.Data != "" {
 		r.Account, err = ResolveTargetPath(p.Data, home)

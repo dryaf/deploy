@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-11-08. This is the current list of unfinished work. Implementation
+Updated 2026-11-14. This is the current list of unfinished work. Implementation
 resumed after the step-49 checkpoint. [Progress checkpoint](../progress.md) records
 the integrated source, isolated work in progress, test evidence and resume steps.
 Lasting behavior belongs in user guides and design references.
@@ -9,6 +9,37 @@ The original worker implementation recorded **84/84 software criteria**. The new
 YAML usability milestone is **still in progress** and has its own acceptance
 scenarios. The historical 100% score does not measure this milestone or establish
 production readiness. No current usability completion percentage is asserted.
+
+The subsequent critical review fixes are complete, including exact offline
+preloads, embedded helper/image matching, read-only verification and the nested
+validator UID/proc profile. Fresh software gates and replacement artifacts are
+recorded in [validation](development/validation.md); operator live qualification
+remains pending.
+
+## First-release priority
+
+Fresh Signal preview is switching to the separate
+[Go/CGO libsignal transport](design/signal-native.md), with pinned amd64/ARM64
+inputs, explicit backend identity and a fresh state format. The frozen
+`dist/first-release-final` Telegram candidate predates this change and remains
+unchanged. New source validation and Signal's separate live qualification must
+not be inferred from that candidate's earlier gate results.
+
+The [agreed first-release contract](plans/first-release.md) supersedes completing
+the entire YAML matrix before release. The bounded producer/activity transition
+consolidation, compatibility ledger, enforced core software gate and complete
+core candidate packaging are implemented and verified. Next are the operator
+live backup/Telegram setup, restore and fixed-configuration recovery observations. Optional Telegram commands, direct
+Signal and fixed LEDs are previews. The [compatibility ledger](development/persisted-formats.md)
+records the operator's confirmation that existing state is disposable fixtures.
+
+SC6/SC7 general recovered updates, SC8 arbitrary composition, Signal commands,
+new command authority/audiences and production LED device/mapping replacement
+remain backlog. Existing implementation/evidence and safety checks are retained.
+Use the [software gate](plans/first-release.md#software-completion-gate) and
+[operator live checklist](development/first-release-live.md); live checks will be
+performed by the operator after software work. The sections below preserve the
+broader work inventory rather than making every item a first-release blocker.
 
 ## What works today
 
@@ -450,10 +481,11 @@ scope. A configurable field is not a promise that every live change is supported
 
 Step 54 is integrated. SC5 verification and SC4 verification and the earlier checks are scoped
 in the checkpoint. The [progress checkpoint](../progress.md)
-records the exact check scope and evidence; the full milestone gate, race tests
-and live qualification remain pending.
+records the exact check scope and evidence. The broader milestone/extended race
+matrix and live qualification remain pending; the narrowed first-release core
+software gate is tracked separately above.
 
-## Next: finish ordinary YAML workflows
+## Deferred ordinary YAML workflows
 
 | Work remaining | Completion means |
 | --- | --- |
@@ -470,27 +502,34 @@ Detailed contracts and dependencies remain in the
 acceptance scenarios UX01–UX30. Retire that plan only when its implementation and
 acceptance work is complete; retain its lasting contracts in the reference docs.
 
-## Then: make first installation straightforward
+## Core first installation and packaging
 
-- [ ] Supply complete matching release bundles for amd64 and ARM64, including
-  required images and native Signal artifacts. The current helper bundle alone
-  is incomplete.
-- [ ] Finish guided host prerequisite checks and actionable administrator steps.
-- [ ] Complete the short-command help/status flow so users can follow setup,
-  qualification, activation and recovery without learning internal protocols.
-- [ ] Verify a fresh Raspberry Pi walkthrough covering install, supported update,
-  interruption/resume and uninstall with the packaged artifacts.
-- [ ] Finish all software acceptance scenarios in the usability plan and record
-  evidence against the final source.
+- [x] Build complete matching core candidate bundles for amd64 and ARM64, including
+  helpers, pinned backup images and verified portable OCI archives. Preview
+  Signal/relay/LED artifacts remain optional.
+- [x] Document the existing manual host prerequisites, supported setup sequence,
+  fixed-recovery runbooks and operator live checklist.
+- [x] Complete the first-release software gate and record final source/artifact
+  identity and exact evidence; broader usability scenarios remain regression/backlog.
+- [ ] Operator: verify a fresh Raspberry Pi walkthrough covering install,
+  supported update, interruption/resume and applicable removal/disposition.
+
+Further guided host provisioning and simplified short-command recovery/help are
+usability backlog beyond the documented core prerequisite/recovery procedures.
 
 ## Verification and release
 
-- [ ] Run the full regular tests and vet on the completed implementation with
-  `make test`.
-- [ ] After implementation and regular checks pass, run `make test-all`, which
-  adds race tests. Investigate any failures before calling that gate complete.
+- [x] Run full regular tests and vet on the completed core implementation; final
+  JSON evidence and required-case audits are recorded.
+- [x] Run the audited core race matrix after regular checks, including 55 installer,
+  50 runtime and native-recovery cases; keep stopped extended stress incomplete.
+- [ ] Run extended whole-module preview/recovery stress with an explicit
+  `RACE_TEST_TIMEOUT` budget when qualifying that broader scope.
 - [ ] Run the applicable isolated host and VM interruption/recovery workflows.
-- [ ] Configure release automation and enforcement of the release checks.
+- [x] Implement local core release enforcement in `make first-release-software-check`
+  and strict core bundle/image-kit targets.
+- [ ] Configure hosted release automation/protection and publication after applicable
+  live qualification; general application release checks remain separate.
 
 Recent recorded checks and their exact scope are in
 [validation](development/validation.md). A past test result does not qualify

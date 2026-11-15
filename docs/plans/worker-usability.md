@@ -1,5 +1,9 @@
 # Declarative worker setup: active implementation plan
 
+The [first-release contract](first-release.md) defines the release gate. Broader
+recovery/composition and preview-feature work below remains backlog and does not
+block the narrowed core release. SC1–SC5 implementation and safety evidence remain.
+
 Status: in progress. This milestone is separate from the completed original
 84-criterion software implementation. The [roadmap](../roadmap.md)
 tracks remaining work; the [worker guide](../workers/README.md) describes

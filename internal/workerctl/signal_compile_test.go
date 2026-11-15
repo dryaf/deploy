@@ -1,6 +1,9 @@
 package workerctl
 
 import (
+	"context"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/dryaf/deploy/internal/backup"
@@ -8,6 +11,28 @@ import (
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/testutil"
 )
+
+func TestNativeSignalRejectsPhoneRecipientBeforeLinking(t *testing.T) {
+	step, _, starts := signalSetupFixture(t)
+	r, _ := bootstrapControlFixture(t)
+	r.Desired.Backup = nil
+	r.Desired.Notification.Providers = config.ProviderDeclarations{"signal": step.provider}
+	r.Desired.Notification.Routes = map[string]config.NotificationRoute{"alerts": {Primary: "signal"}}
+	r.DesiredHash, _ = r.Desired.Fingerprint()
+	r.Facts = step.request.Facts
+	r.HelperSHA256, r.SignalSHA256 = step.request.HelperSHA256, step.request.SignalSHA256
+	r.Inputs = map[string][]byte{"signal_account": step.account, "signal_recipient": []byte("+4312345")}
+	_, _, _, err := prepareDeclaredSignal(context.Background(), r, step.gateway, step.helperSource, step.nativeSource, nil, step.lifecycle)
+	if err == nil || !strings.Contains(err.Error(), "recipient ACI UUID") {
+		t.Fatal("unsupported recipient was not rejected in preflight", err)
+	}
+	if *starts != 0 {
+		t.Fatal("unsupported recipient started the Signal service")
+	}
+	if _, err := os.Stat(step.paths.Account); !os.IsNotExist(err) {
+		t.Fatal("preflight created an account", err)
+	}
+}
 
 func TestFreshSignalDefersExplicitBackupProducerUntilReservation(t *testing.T) {
 	for _, telegram := range []bool{false, true} {

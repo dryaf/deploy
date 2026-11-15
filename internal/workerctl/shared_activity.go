@@ -85,11 +85,10 @@ func sharedActivityPredecessor(d *safefs.Directory, j OperationJournal) (Operati
 	if !sharedActivityJournal(j) || validateOperationJournal(j) != nil {
 		return p, fmt.Errorf("invalid shared activity predecessor")
 	}
-	if err := d.ReadJSON("history/"+j.Pins.PreviousOperation+".json", &p); err != nil {
+	var err error
+	p, err = readTransitionPredecessor(d, j)
+	if err != nil {
 		return p, err
-	}
-	if validateOperationJournal(p) != nil || !p.Complete || p.ID != j.Pins.PreviousOperation || p.Digest() != j.Pins.Previous {
-		return p, fmt.Errorf("shared activity lost its predecessor")
 	}
 	before, err := readCommandDeclaration(d, p)
 	if err != nil {
@@ -214,7 +213,7 @@ func reconcileSharedActivity(ctx context.Context, r ControlRequest, p ResolvedPa
 		}
 		before = r.Desired
 	}
-	changed := sharedActivityChanged(before, r.Desired)
+	changed := activityTransitionSelected(before, r.Desired)
 	if !isActivity && !changed {
 		return out, false, nil
 	}
@@ -371,7 +370,7 @@ func reconcileSharedActivity(ctx context.Context, r ControlRequest, p ResolvedPa
 		return out, true, fmt.Errorf("shared activity predecessor has no gateway receipt")
 	}
 	step := &sharedActivityStep{directory: d, request: r, paths: p, expected: expected, lifecycle: l}
-	_, err = (JournalCoordinator{Directory: d}).Apply(ctx, pins, []LifecycleStep{step})
+	_, err = (JournalCoordinator{Directory: d, Kind: TransitionSharedActivity}).Apply(ctx, pins, []LifecycleStep{step})
 	var pending sharedActivityQualificationRequired
 	if errors.As(err, &pending) {
 		return sharedActivityResult(out, step.intent), true, nil
@@ -493,80 +492,72 @@ func (s *sharedActivityStep) Run(ctx context.Context, op string) error {
 	}
 	_, err = s.lifecycle.reconcile(ctx, s.request.Facts.Home, s.request.Desired, s.request.HelperSHA256, backup.SharedActivityRequest{Operation: op, GatewayRoot: s.paths.Installation, BeforeGateway: s.expected}, func() error {
 		var e error
-		if sharedActivityPhase(v.Phase) < 2 {
-			if v.Disabled && v.RestoreLED && v.Current.Mode != "uninstalled" && (v.Current.LEDOutput == nil || !v.Current.LEDOutput.Disabled) {
-				v.Current, e = s.lifecycle.output(ctx, s.paths.Installation, protocol.Hash(v.Current), true)
-				if e != nil {
-					return e
-				}
-			}
-			v.Phase = "led-off"
-			if e = s.save(v); e != nil {
-				return e
-			}
+		phase := func(name string, number int, apply func(context.Context) error) transitionPhase {
+			return transitionPhase{Name: name, Done: func() bool { return sharedActivityPhase(v.Phase) >= number }, Apply: apply, Checkpoint: func() error { v.Phase = name; return s.save(v) }}
 		}
-		if sharedActivityPhase(v.Phase) < 3 {
-			if v.Disabled && v.Current.Mode == "delivery" {
-				v.Current, e = s.lifecycle.pause(ctx, install.DeliveryPauseRequest{Root: s.paths.Installation, ManifestHash: protocol.Hash(v.Current)})
-				if e != nil {
-					return e
-				}
-			}
-			v.Phase = "paused"
-			if e = s.save(v); e != nil {
-				return e
-			}
-		}
-		if sharedActivityPhase(v.Phase) < 4 {
-			if v.StopGateway && v.Current.Mode != "uninstalled" {
-				v.Current, e = s.lifecycle.service(ctx, s.paths.Installation, protocol.Hash(v.Current), true)
-			} else if !v.StopGateway && (v.Current.Mode == "uninstalled" || !v.Disabled) {
-				v.Current, e = s.lifecycle.service(ctx, s.paths.Installation, protocol.Hash(v.Current), false)
-			}
-			if e != nil {
-				return e
-			}
-			v.Phase = "service"
-			if e = s.save(v); e != nil {
-				return e
-			}
-		}
-		if sharedActivityPhase(v.Phase) < 5 {
-			if !v.Disabled && v.Current.DeliveryOwnerHash != "" {
-				if v.Admission == nil {
-					request, ready, e := s.lifecycle.review(ctx, s.paths.Installation, protocol.Hash(v.Current))
+		if err := runTransitionPhases(ctx, []transitionPhase{
+			phase("led-off", 2, func(context.Context) error {
+				if v.Disabled && v.RestoreLED && v.Current.Mode != "uninstalled" && (v.Current.LEDOutput == nil || !v.Current.LEDOutput.Disabled) {
+					v.Current, e = s.lifecycle.output(ctx, s.paths.Installation, protocol.Hash(v.Current), true)
 					if e != nil {
 						return e
 					}
-					if !ready {
-						return sharedActivityQualificationRequired{}
-					}
-					v.Admission = &request
-					if e = s.save(v); e != nil {
+				}
+				return nil
+			}),
+			phase("paused", 3, func(context.Context) error {
+				if v.Disabled && v.Current.Mode == "delivery" {
+					v.Current, e = s.lifecycle.pause(ctx, install.DeliveryPauseRequest{Root: s.paths.Installation, ManifestHash: protocol.Hash(v.Current)})
+					if e != nil {
 						return e
 					}
 				}
-				v.Current, e = s.lifecycle.ensure(ctx, *v.Admission)
+				return nil
+			}),
+			phase("service", 4, func(context.Context) error {
+				if v.StopGateway && v.Current.Mode != "uninstalled" {
+					v.Current, e = s.lifecycle.service(ctx, s.paths.Installation, protocol.Hash(v.Current), true)
+				} else if !v.StopGateway && (v.Current.Mode == "uninstalled" || !v.Disabled) {
+					v.Current, e = s.lifecycle.service(ctx, s.paths.Installation, protocol.Hash(v.Current), false)
+				}
 				if e != nil {
 					return e
 				}
-			}
-			v.Phase = "qualified"
-			if e = s.save(v); e != nil {
-				return e
-			}
-		}
-		if sharedActivityPhase(v.Phase) < 6 {
-			if !v.Disabled && v.RestoreLED && v.Current.LEDOutput != nil && v.Current.LEDOutput.Disabled {
-				v.Current, e = s.lifecycle.output(ctx, s.paths.Installation, protocol.Hash(v.Current), false)
-				if e != nil {
-					return e
+				return nil
+			}),
+			phase("qualified", 5, func(context.Context) error {
+				if !v.Disabled && v.Current.DeliveryOwnerHash != "" {
+					if v.Admission == nil {
+						request, ready, e := s.lifecycle.review(ctx, s.paths.Installation, protocol.Hash(v.Current))
+						if e != nil {
+							return e
+						}
+						if !ready {
+							return sharedActivityQualificationRequired{}
+						}
+						v.Admission = &request
+						if e = s.save(v); e != nil {
+							return e
+						}
+					}
+					v.Current, e = s.lifecycle.ensure(ctx, *v.Admission)
+					if e != nil {
+						return e
+					}
 				}
-			}
-			v.Phase = "led-restored"
-			if e = s.save(v); e != nil {
-				return e
-			}
+				return nil
+			}),
+			phase("led-restored", 6, func(context.Context) error {
+				if !v.Disabled && v.RestoreLED && v.Current.LEDOutput != nil && v.Current.LEDOutput.Disabled {
+					v.Current, e = s.lifecycle.output(ctx, s.paths.Installation, protocol.Hash(v.Current), false)
+					if e != nil {
+						return e
+					}
+				}
+				return nil
+			}),
+		}); err != nil {
+			return err
 		}
 		observed, e := s.lifecycle.inspect(ctx, s.paths.Installation)
 		if e != nil {

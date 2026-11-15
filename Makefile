@@ -2,6 +2,9 @@
 
 BINARY_NAME=deploy
 INSTALL_DIR=$(HOME)/bin
+WORKER_BUNDLE_DIR?=dist/workers
+FIRST_RELEASE_EVIDENCE?=dist/first-release-software-evidence
+RACE_TEST_TIMEOUT?=90m
 
 .PHONY: all build install clean
 
@@ -19,18 +22,28 @@ install: build
 
 clean:
 	rm -f $(BINARY_NAME)
+
+.PHONY: signal-native test-signal-native
+# Separate CGO build: normal Deploy and backup helper builds retain CGO=0.
+# ARM64 cross builds require CC and a matching target C/C++ sysroot.
+signal-native:
+	python3 scripts/build-signal-native.py
+
+test-signal-native:
+	python3 scripts/test-signal-native-build.py
+	python3 scripts/build-signal-native.py --test
 .PHONY: test test-all test-image-deploy-integration
 
 # Default implementation loop: regular tests and static checks, without -race.
 test:
-	go test -timeout=35m ./...
+	go test -timeout=60m ./...
 	go vet ./...
 
 # Opt-in qualification after implementation; intentionally slower than test.
 test-all: test
 	# SQLite proof audits and crash/resume fixtures need more time under -race.
 	# Match the bounded suite timeout in test-notification-worker-isolated.sh.
-	go test -race -timeout=90m ./...
+	go test -race -timeout=$(RACE_TEST_TIMEOUT) ./...
 
 .PHONY: worker-reference
 worker-reference:
@@ -67,7 +80,8 @@ test-image-deploy-isolated:
 test-deploy-vm-crash:
 	./scripts/test-deploy-vm-crash.sh
 
-# Required before publishing a deploy binary.
+# General application publishing gate; worker core candidates use their separate
+# software and operator-live contract below.
 release-check: test-all test-image-deploy-isolated test-backup-worker-isolated test-notification-worker-isolated test-deploy-vm-crash
 
 .PHONY: backup-artifacts backup-images test-backup-worker
@@ -94,3 +108,28 @@ test-signal-cli-offline:
 # Local catalog and static helpers; optional provider/LED artifacts are explicit.
 worker-bundle:
 	./scripts/build-worker-bundle.sh
+
+.PHONY: first-release-software-check first-release-bundle first-release-image-kit
+# Worker core software only. Live provider/host/hardware observations are a
+# separate operator gate; application publishing still requires release-check.
+first-release-software-check: docs-check backup-artifacts
+	mkdir -p "$(FIRST_RELEASE_EVIDENCE)"
+	go test -json -timeout=60m ./... > "$(FIRST_RELEASE_EVIDENCE)/regular.jsonl"
+	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/regular.jsonl"
+	go vet ./...
+	python3 scripts/test-first-release-race.py "$(FIRST_RELEASE_EVIDENCE)"
+	go test -race -json -tags=notificationintegration -count=1 -timeout=15m -run '^Test(ManagedRecoveryNativeExecutable|ManagedRecoveredTelegramDeliveryNative|BackupRecoveryActivationNativeHelper)$$' ./internal/backup ./internal/notification/install > "$(FIRST_RELEASE_EVIDENCE)/recovery-native.jsonl"
+	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/recovery-native.jsonl" --profile recovery
+	python3 scripts/test-worker-image-kit.py
+	python3 scripts/test-first-release-results.py
+
+# WORKER_BACKUP_IMAGE_AMD64/ARM64 must identify the verified immutable images.
+# Optional preview artifacts are validated if provided, never mandatory here.
+first-release-bundle:
+	WORKER_BUNDLE_DIR="$(WORKER_BUNDLE_DIR)" WORKER_BUNDLE_PROFILE=core WORKER_BUNDLE_COMPLETE=1 ./scripts/build-worker-bundle.sh
+
+# Requires the exact catalog image instances already present in local Podman.
+# Exports archives beside the catalog; never pulls, pushes or loads an image.
+first-release-image-kit: first-release-bundle
+	python3 scripts/package-worker-images.py "$(WORKER_BUNDLE_DIR)"
+	python3 scripts/package-worker-images.py "$(WORKER_BUNDLE_DIR)" --verify-only

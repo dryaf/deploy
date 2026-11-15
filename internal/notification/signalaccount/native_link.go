@@ -27,7 +27,7 @@ type NativeCLI struct {
 }
 
 func (n NativeCLI) validate() error {
-	if !filepath.IsAbs(n.Path) || filepath.Clean(n.Path) != n.Path || n.Path == "/" || strings.ContainsAny(n.Path, "\x00\r\n") || !safefs.DigestPattern.MatchString(n.SHA256) || n.Version != "0.14.9" {
+	if !filepath.IsAbs(n.Path) || filepath.Clean(n.Path) != n.Path || n.Path == "/" || strings.ContainsAny(n.Path, "\x00\r\n") || !safefs.DigestPattern.MatchString(n.SHA256) || !SupportedNativeVersion(n.Version) {
 		return fmt.Errorf("pinned native Signal CLI path, digest and supported version required")
 	}
 	return nil
@@ -103,7 +103,7 @@ func LinkNative(ctx context.Context, path, name, operation string, native Native
 		version.Limit = 4096
 		probe := command(l, "--version")
 		probe.Stdout = &version
-		if e := process.RunContext(ctx, probe, 15*time.Second, time.Second); e != nil || strings.TrimSpace(version.String()) != "signal-cli "+native.Version {
+		if e := process.RunContext(ctx, probe, 15*time.Second, time.Second); e != nil || strings.TrimSpace(version.String()) != NativeVersionOutput(native.Version) {
 			return fmt.Errorf("native Signal CLI version probe failed")
 		}
 		return nil

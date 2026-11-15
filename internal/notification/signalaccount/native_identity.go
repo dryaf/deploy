@@ -83,7 +83,7 @@ func InspectNativeAccount(ctx context.Context, path, selectorFile string, native
 		return output.Bytes(), nil
 	}
 	version, err := run("--version")
-	if err != nil || strings.TrimSpace(string(version)) != "signal-cli "+native.Version {
+	if err != nil || strings.TrimSpace(string(version)) != NativeVersionOutput(native.Version) {
 		return "", fmt.Errorf("native Signal CLI version probe failed")
 	}
 	raw, err := run("--config", path, "--output=json", "listAccounts")

@@ -1,4 +1,23 @@
-# Original acceptance criteria
+# Acceptance gates and historical criteria
+
+The **first-release gate** is [the agreed scope and software criteria](../plans/first-release.md).
+The operator completes [the separate live checklist](first-release-live.md) after
+software delivery. Core backup/Telegram recovery is required; general recovered
+YAML updates, command expansion, Signal intake, production LED replacement and
+arbitrary combinations are deferred. Optional preview workflows retain all safety
+checks but do not enlarge the core packaging/acceptance gate.
+
+`make first-release-software-check` checks the final source without live providers;
+`make first-release-bundle` requires both architectures' core packaging inputs.
+Neither constitutes a live pass. Unknown/skipped outcomes remain visible.
+
+Fresh Signal preview now uses the isolated Go/CGO
+[native libsignal transport](../design/signal-native.md). Its separate
+`make test-signal-native` build/test gate must pass for the selected artifact;
+FR-L12 additionally requires actual native ARM64 and provider observations.
+This change does not qualify Signal or replace the frozen Telegram candidate.
+
+## Historical acceptance baseline
 
 These 84 criteria preserve the acceptance contracts for the original implementation.
 They are not the completion measure for the newer YAML usability milestone.
@@ -94,7 +113,7 @@ Paths below are under `internal/notification/` unless prefixed `backup/`.
 | N-A02 | Producers lack provider/hardware credentials | `install`, backup report unit tests | Local |
 | N-A03 | Durable queue versus acceptance/ambiguity | `worker/worker_test.go`, `worker/receipt_compaction_test.go` | Local |
 | N-A04 | Output outage does not block capture | backup report/monitor tests, runtime loop tests | Local; end-to-end outage window |
-| N-A05 | Freshness/retirement/subject ownership | `worker/producer_retirement_test.go`, `worker/led_clear_guard_test.go` | Local; explicit aggregate recovery now tested on published state and pinned mock daemon; regular checks passed; external and deferred race qualification remain separate |
+| N-A05 | Freshness/retirement/subject ownership | `worker/producer_retirement_test.go`, `worker/led_clear_guard_test.go` | Local; explicit aggregate recovery now tested on published state and pinned mock daemon; regular checks passed; external qualification remains separate; current core race evidence is recorded in validation |
 | N-A06 | Revised/expired reports and late historical acceptance | worker tests, backup pipeline/export tests | Local |
 | N-A07 | Future-basis waiting and idempotent freshness | worker tests | Local |
 | N-A08 | Delayed coverage versus new outage | backup period/monitor/pipeline tests | Local |

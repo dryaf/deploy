@@ -1,5 +1,9 @@
 # Shared configuration: migration matrix and implementation plan
 
+The [first-release contract](first-release.md) defines the release gate. Broader
+recovery/composition and preview-feature work below remains backlog and does not
+block the narrowed core release. SC1–SC5 implementation and safety evidence remain.
+
 Updated 2026-11-09 against ordinary YAML steps 1–54. **SC1–SC5 are implemented:**
 the remaining transitions are classified; disabled-command producer policy,
 routing, report-route selection, derived freshness, bounded provider changes

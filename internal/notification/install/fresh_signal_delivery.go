@@ -8,6 +8,7 @@ import (
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
 	"github.com/dryaf/deploy/internal/notification/relay"
+	"github.com/dryaf/deploy/internal/notification/signalaccount"
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
@@ -18,6 +19,9 @@ func checkFreshSignalDelivery(m FreshSignalManifest, p provider.Profile, committ
 	v := *p.SignalDelivery
 	a, r, err := v.Values()
 	if err != nil {
+		return err
+	}
+	if err := signalaccount.ValidateNativeRecipient(m.Spec.CLIVersion, r); err != nil {
 		return err
 	}
 	selector, err := provider.ReadSecret(m.Spec.Root + "/account")

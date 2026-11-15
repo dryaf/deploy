@@ -71,25 +71,7 @@ func sharedConfigurationPlan(result ControlResult, before, after config.DesiredW
 	if len(result.Changes) == 0 || observed.Unbound || before.Notification == nil || after.Notification == nil || before.Backup == nil || before.Backup.Notifications.Worker == "" {
 		return result
 	}
-	changes := result.Changes
-	if after.Backup != nil && before.Backup.Freshness == after.Backup.Freshness {
-		changes = nil
-		for _, c := range result.Changes {
-			// Explicit producer policy replaces the derived freshness scope.
-			if c.Field != "backup_worker.freshness" {
-				changes = append(changes, c)
-			}
-		}
-	}
-	family := sharedConfigurationFamily(changes)
-	// Disabling a dependency removes its derived scope fields too. Those derived
-	// diffs are activity consequences, not separate route/freshness requests.
-	if after.Backup == nil || before.Backup.Notifications.Worker != after.Backup.Notifications.Worker {
-		family = "dependency"
-	}
-	if sharedActivityChanged(before, after) {
-		family = "activity"
-	}
+	family := selectSharedTransition(before, after, result.Changes).Family
 	if family == "" {
 		return result
 	}

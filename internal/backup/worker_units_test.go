@@ -27,6 +27,16 @@ func TestBackupWorkerUnitsUseRealGeneratorAndSeparateCredentials(t *testing.T) {
 	if strings.Contains(units["deploy-backup-signal.container"], "[Install]") {
 		t.Fatal("staged Signal relay would start automatically after reboot")
 	}
+	for _, required := range []string{"UserNS=keep-id\n", "User=%U\n", "Group=%G\n", "DropCapability=ALL\n", "NoNewPrivileges=true\n", "ReadOnly=true\n", "--security-opt=unmask=/proc/*"} {
+		if !strings.Contains(units["deploy-backup.container"], required) {
+			t.Fatalf("capture validator profile omitted %q", required)
+		}
+	}
+	for name, unit := range units {
+		if name != "deploy-backup.container" && strings.Contains(unit, "unmask=") {
+			t.Fatalf("validator proc exception leaked to %s", name)
+		}
+	}
 	if !strings.Contains(units["deploy-backup-signal.container"], "Tmpfs=/tmp:rw,size=256m,nosuid,nodev") {
 		t.Fatal("Signal native-library temporary space is insufficient")
 	}
@@ -57,6 +67,11 @@ func TestBackupWorkerUnitsUseRealGeneratorAndSeparateCredentials(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatal(err, string(output))
+	}
+	for _, required := range []string{"--userns keep-id", "--user %U:%G", "--security-opt=unmask=/proc/*"} {
+		if !strings.Contains(string(output), required) {
+			t.Fatalf("generator omitted validator profile %q: %s", required, output)
+		}
 	}
 	for name := range units {
 		if strings.HasSuffix(name, ".container") && !strings.Contains(string(output), "---"+strings.TrimSuffix(name, ".container")+".service---") {

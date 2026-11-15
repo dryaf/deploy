@@ -29,7 +29,7 @@ func signalSetupFixture(t *testing.T) (*signalSetupStep, string, *int) {
 	testutil.Must(t, os.WriteFile(source, []byte(`package main
 import("fmt";"os";"slices";"path/filepath")
 func main(){
- if slices.Contains(os.Args,"--version"){fmt.Println("signal-cli 0.14.9");return}
+ if slices.Contains(os.Args,"--version"){fmt.Println("deploy-signal-native libsignal-0.96.4-v1");return}
  if slices.Contains(os.Args,"listAccounts"){fmt.Print(`+"`"+`[{"number":"+10000000000","aci":"11111111-1111-4111-8111-111111111111"}]`+"`"+`);return}
  if !slices.Contains(os.Args,"link"){os.Exit(7)}
  f,e:=os.OpenFile(filepath.Join(os.Getenv("HOME"),"fixture-link-count"),os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600);if e!=nil{os.Exit(8)};f.Write([]byte("1"));f.Close();fmt.Println("private-synthetic-link-uri")

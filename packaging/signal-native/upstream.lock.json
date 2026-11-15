@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "sdk_revision": "bd22346d07782a5adaee8ffb79f54c043200532f",
+  "sdk_url": "https://codeload.github.com/thehappydinoa/signal-go/tar.gz/bd22346d07782a5adaee8ffb79f54c043200532f",
+  "sdk_sha256": "6fdb89ff5970529f4e7bc269b8b8dd58e6beaeebad79c058c2326b80ee5908ef",
+  "libsignal_version": "0.96.4",
+  "linux": {
+    "amd64": {
+      "url": "https://github.com/thehappydinoa/signal-go/releases/download/libsignal-v0.96.4/libsignal-ffi-v0.96.4-linux-amd64.a",
+      "sha256": "80a4cfd0fa920c87f5fada908c5df55a19048c00e642ebbd096a7e5271a94421"
+    },
+    "arm64": {
+      "url": "https://github.com/thehappydinoa/signal-go/releases/download/libsignal-v0.96.4/libsignal-ffi-v0.96.4-linux-arm64.a",
+      "sha256": "dc6dfcf1b11e6e1d915d9843903522198b8ca7949156761a2930390b2fe13681"
+    }
+  }
+}

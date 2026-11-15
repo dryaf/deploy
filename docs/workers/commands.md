@@ -1,5 +1,11 @@
 # Backup commands from Telegram
 
+Telegram read commands are optional preview for the first release. Mutation
+commands, new authority/audiences and Signal intake are outside the core gate.
+Implemented command histories and safety checks remain supported by their existing
+bounded workflows; this designation grants no additional admission. See the
+[first-release scope](../plans/first-release.md).
+
 Examples and supporting files: [repository examples](../../examples/workers).
 Run repository-relative commands from the repository root unless stated otherwise.
 

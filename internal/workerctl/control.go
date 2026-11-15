@@ -428,6 +428,11 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		return importNotificationControl(ctx, r, paths, install.InspectPolicyReview)
 	}
 	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
+		if policy, handled, e := reconcileSelectedProducerPolicy(ctx, r, paths, executable); handled || e != nil {
+			return policy, e
+		}
+	}
+	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
 		for _, lifecycle := range []deliveryProviderLifecycle{
 			defaultCommandDeliveryProviders(executable, true), defaultCommandDeliveryProviders(executable, false),
 			defaultDeliveryReportRoute(executable, false, true), defaultDeliveryReportRoute(executable, false, false),
@@ -441,6 +446,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDerivedFreshness(executable)); handled || e != nil {
 			return policy, e
 		}
+		// Equivalent declarations in non-pilot families retain the legacy adapter.
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDeclaration(executable)); handled || e != nil {
 			return policy, e
 		}
@@ -453,22 +459,10 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryProviders(executable)); handled || e != nil {
 			return policy, e
 		}
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryDeclaration(executable)); handled || e != nil {
-			return policy, e
-		}
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryProducer(executable)); handled || e != nil {
-			return policy, e
-		}
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryLimits(executable)); handled || e != nil {
 			return policy, e
 		}
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryFreshness(executable)); handled || e != nil {
-			return policy, e
-		}
 		if policy, handled, e := reconcileDeliveryLimits(ctx, r, paths, executable, defaultDeliveryLimits(executable)); handled || e != nil {
-			return policy, e
-		}
-		if policy, handled, e := reconcileDeliveryProducer(ctx, r, paths, executable, defaultDeliveryProducer(executable)); handled || e != nil {
 			return policy, e
 		}
 		if policy, handled, e := reconcileDeliveryRoutes(ctx, r, paths, executable, defaultDeliveryRoutes(executable)); handled || e != nil {
@@ -498,9 +492,6 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if policy, handled, e := reconcileSharedRoutes(ctx, r, paths, executable, defaultSharedRoutes()); handled || e != nil {
 			return policy, e
 		}
-		if policy, handled, e := reconcileSharedProducerPolicy(ctx, r, paths, executable, defaultSharedProducerPolicy()); handled || e != nil {
-			return policy, e
-		}
 		if policy, handled, e := reconcileSharedCommandActivity(ctx, r, paths, executable, defaultSharedCommandActivity()); handled || e != nil {
 			return policy, e
 		}
@@ -514,9 +505,6 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			return policy, e
 		}
 		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, defaultSharedDerivedFreshness(), "derived-freshness"); handled || e != nil {
-			return policy, e
-		}
-		if policy, handled, e := reconcileSharedFreshness(ctx, r, paths, executable, defaultSharedFreshness()); handled || e != nil {
 			return policy, e
 		}
 		if limits, handled, e := reconcileSharedLimits(ctx, r, paths, executable, defaultSharedLimits()); handled || e != nil {

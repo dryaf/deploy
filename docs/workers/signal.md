@@ -1,5 +1,9 @@
 # Fresh Signal from server.yaml
 
+Direct Signal alerts are optional preview for the first release. Signal commands,
+legacy takeover/relinking and account/service replacement remain deferred. See the
+[first-release scope](../plans/first-release.md).
+
 Examples and supporting files: [repository examples](../../examples/workers).
 Run repository-relative commands from the repository root unless stated otherwise.
 
@@ -9,8 +13,11 @@ covered in [import/adoption](import.md). Legacy account adoption, relinking, int
 and LED setup are still separate unfinished parts of the usability plan. Start
 with [signal.yaml](../../examples/workers/signal.yaml). Keep `status_leds.enabled` false for this workflow.
 
-Supply a supported native `signal-cli` 0.14.9 executable in the worker bundle, or
-declare a target executable and its exact SHA256:
+Fresh setup uses the separate Go/CGO `deploy-signal-native` executable, backed by
+libsignal 0.96.4. Build it with `make test-signal-native` on the target architecture,
+or use the documented cross build. See [native transport](../design/signal-native.md)
+for pinned inputs, bundle assembly and ABI requirements (glibc 2.39 or newer for
+the verified builds). Supply it in the worker bundle or declare its exact SHA256:
 
 ```yaml
 notification_worker:
@@ -19,12 +26,13 @@ notification_worker:
       account_file: ~/.config/private/signal-account
       recipient_file: ~/.config/private/signal-recipient
       # Optional target-native runtime override; otherwise use the bundle.
-      # executable: ~/.local/bin/signal-cli
+      # executable: ~/.local/bin/deploy-signal-native
       # executable_sha256: <exact SHA256>
 ```
 
 The account file holds the account selector used by the native CLI. The recipient
-file holds its direct-alert destination. Use private files owned by the target
+file holds its direct-alert **recipient ACI UUID**. Phone-number destinations,
+groups and attachments are not supported by this backend. Use private files owned by the target
 user. `account_input` and `recipient_input` are alternatives that read private
 files on the operator's machine and provision private target files. Do not put
 secret values in YAML or command arguments. Missing references can be collected
@@ -33,6 +41,9 @@ with `deploy notification-worker configure manager`.
 The native artifact must match the target architecture. Native execution checks
 its pinned version and linked public account identity before service ownership is
 published. A dynamically linked artifact also needs its dependencies on the target.
+Existing `signal-cli` account directories are not imported; use a fresh linked
+device and account directory. Backend identity and state are never silently
+converted. The old Telegram-only candidate remains a separate frozen artifact.
 
 ```sh
 deploy notification-worker manager

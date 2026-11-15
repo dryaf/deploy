@@ -40,6 +40,7 @@ type OperationJournal struct {
 	Pins     OperationPins    `json:"pins"`
 	Children []ChildReference `json:"children"`
 	Complete bool             `json:"complete"`
+	Kind     TransitionKind   `json:"kind,omitempty"`
 }
 
 // Inspect must consult canonical child evidence. Unknown outcomes are errors,
@@ -54,6 +55,7 @@ type LifecycleStep interface {
 type JournalCoordinator struct {
 	Directory *safefs.Directory
 	Boundary  func(string) error
+	Kind      TransitionKind
 }
 
 func (j JournalCoordinator) boundary(name string) error {
@@ -102,6 +104,15 @@ func (j JournalCoordinator) Apply(ctx context.Context, pins OperationPins, steps
 			return record, fmt.Errorf("invalid lifecycle step")
 		}
 		seen[step.Name()] = true
+	}
+	if j.Kind != "" {
+		probe := OperationJournal{}
+		for _, step := range steps {
+			probe.Children = append(probe.Children, ChildReference{Name: step.Name()})
+		}
+		if legacyTransitionKind(probe) != j.Kind {
+			return record, fmt.Errorf("transition kind does not match domain steps")
+		}
 	}
 	claimed := false
 	if file, openErr := j.Directory.Open("operation.lock", os.O_RDONLY, 0); openErr == nil {
@@ -161,7 +172,7 @@ func (j JournalCoordinator) Apply(ctx context.Context, pins OperationPins, steps
 		if err = validateOperationJournal(record); err != nil {
 			return record, err
 		}
-		if record.Version != 1 || !safefs.ValidID(record.ID, "n") || len(record.Children) != len(steps) {
+		if len(record.Children) != len(steps) || j.Kind != "" && legacyTransitionKind(record) != j.Kind {
 			return record, fmt.Errorf("invalid coordinator journal; recovery required")
 		}
 		if !reflect.DeepEqual(record.Pins, pins) {
@@ -174,6 +185,9 @@ func (j JournalCoordinator) Apply(ctx context.Context, pins OperationPins, steps
 		}
 	} else {
 		record.Version = 1
+		if j.Kind != "" {
+			record.Version, record.Kind = 2, j.Kind
+		}
 		record.Pins = pins
 		record.ID, err = safefs.NewID("n")
 		if err != nil {
@@ -275,7 +289,7 @@ func validateOperationJournal(j OperationJournal) error {
 		return fmt.Errorf("invalid predecessor journal pin")
 	}
 
-	if j.Version != 1 || !safefs.ValidID(j.ID, "n") || !validDigest(j.Pins.DesiredHash) || len(j.Children) == 0 || len(j.Children) > 64 {
+	if (j.Version != 1 && j.Version != 2) || j.Version == 1 && j.Kind != "" || j.Version == 2 && (j.Kind == "" || j.Kind != legacyTransitionKind(j)) || !safefs.ValidID(j.ID, "n") || !validDigest(j.Pins.DesiredHash) || len(j.Children) == 0 || len(j.Children) > 64 {
 		return fmt.Errorf("invalid coordinator journal; recovery required")
 	}
 	names := map[string]bool{}

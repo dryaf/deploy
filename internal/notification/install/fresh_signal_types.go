@@ -62,7 +62,7 @@ type FreshSignalHealth struct {
 }
 
 func (s FreshSignalSpec) validate() error {
-	if s.Version != 1 || !safefs.ValidID(s.Operation, "n") || !safefs.ValidID(s.LinkOperation, "n") || s.CLIVersion != "0.14.9" {
+	if s.Version != 1 || !safefs.ValidID(s.Operation, "n") || !safefs.ValidID(s.LinkOperation, "n") || !signalaccount.SupportedNativeVersion(s.CLIVersion) {
 		return fmt.Errorf("invalid fresh Signal service specification")
 	}
 	for _, hash := range []string{s.BinarySHA256, s.CLISHA256, s.AccountSHA256, s.RecipientSHA256, s.LinkHash} {

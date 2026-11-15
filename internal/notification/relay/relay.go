@@ -52,13 +52,14 @@ type AccountRuntime interface {
 }
 
 type ManagedExecution struct {
-	fresh     bool
-	Account   AccountRuntime
-	Inbox     *Inbox
-	Check     func(context.Context) error
-	Command   func(context.Context, *os.File, io.Writer, ...string) error
-	Health    func(context.Context) (any, error)
-	Recipient func(context.Context, string, string) (string, error)
+	fresh      bool
+	cliVersion string
+	Account    AccountRuntime
+	Inbox      *Inbox
+	Check      func(context.Context) error
+	Command    func(context.Context, *os.File, io.Writer, ...string) error
+	Health     func(context.Context) (any, error)
+	Recipient  func(context.Context, string, string) (string, error)
 }
 
 func RunManaged(ctx context.Context, c Config, m ManagedExecution) error {
@@ -102,7 +103,14 @@ func RunFreshManaged(ctx context.Context, c Config, f FreshExecution) error {
 	if err := f.Check(ctx); err != nil {
 		return err
 	}
-	m := ManagedExecution{fresh: true, Account: f.Account, Inbox: f.Inbox, Check: f.Check, Command: f.Command, Health: f.Health, Recipient: f.Recipient}
+	version, err := f.Account.CLIVersion()
+	if err != nil {
+		return err
+	}
+	if version == signalaccount.NativeVersion && c.Interactive != nil {
+		return fmt.Errorf("native libsignal transport supports direct alerts only")
+	}
+	m := ManagedExecution{fresh: true, cliVersion: version, Account: f.Account, Inbox: f.Inbox, Check: f.Check, Command: f.Command, Health: f.Health, Recipient: f.Recipient}
 	return runRelay(ctx, c, &m)
 }
 
@@ -212,12 +220,15 @@ func runRelay(ctx context.Context, c Config, managed *ManagedExecution) error {
 	run := func(ctx context.Context, args ...string) error { return runOutput(ctx, io.Discard, args...) }
 	if inbox != nil {
 		expectedVersion := "0.14.9"
+		if managed != nil && managed.fresh {
+			expectedVersion = managed.cliVersion
+		}
 		if c.Interactive != nil {
 			expectedVersion = c.Interactive.Version
 		}
 		var version process.Buffer
 		version.Limit = 4096
-		if err = runCLI(ctx, &version, "--version"); err != nil || strings.TrimSpace(version.String()) != "signal-cli "+expectedVersion {
+		if err = runCLI(ctx, &version, "--version"); err != nil || strings.TrimSpace(version.String()) != signalaccount.NativeVersionOutput(expectedVersion) {
 			return fmt.Errorf("interactive Signal CLI version mismatch")
 		}
 		var accounts process.Buffer

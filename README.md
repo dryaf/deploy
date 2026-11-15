@@ -40,8 +40,12 @@ user's home by default. Follow the [getting-started guide](docs/getting-started.
 to test notifications, check a manual backup and activate the schedule.
 Installation alone does not enable production delivery or scheduled backups.
 
-The short YAML workflow is still being completed. The roadmap distinguishes
-implemented features from planned changes and manual qualification.
+The first release focuses on backups and Telegram alerts on Linux amd64/ARM64,
+with a local shared gateway and explicit fixed-configuration recovery. Telegram
+commands, direct Signal alerts and fixed LED output are optional previews.
+General recovered-policy updates, Signal commands, production LED replacement and
+combined migration families are deferred. See the [release scope](docs/plans/first-release.md)
+and [roadmap](docs/roadmap.md). Live qualification remains pending.
 
 For development, use `make test` for regular tests and vet. `make test-all` adds
 race tests after implementation and regular checks pass. See

@@ -45,7 +45,7 @@ func validateSignalAdoption(v notificationAdoptionIntent) error {
 	if socket == "" {
 		socket = filepath.Join(s.Root, "api.sock")
 	}
-	if p.Paths.Account != s.AccountState || p.Paths.Inbox != s.Inbox.State || p.Paths.Service != s.Root || p.Paths.Socket != socket || p.Paths.Executable != s.CLIFile || p.Paths.AccountFile != s.AccountFile || p.Paths.RecipientFile != s.RecipientFile || a.Account.Path != s.AccountState || s.UnitDirectory != v.Manifest.UnitDirectory || s.Version != 1 || s.CLIVersion != "0.14.9" || !safefs.ValidID(s.LinkOperation, "n") || !validDigest(s.LinkHash) {
+	if p.Paths.Account != s.AccountState || p.Paths.Inbox != s.Inbox.State || p.Paths.Service != s.Root || p.Paths.Socket != socket || p.Paths.Executable != s.CLIFile || p.Paths.AccountFile != s.AccountFile || p.Paths.RecipientFile != s.RecipientFile || a.Account.Path != s.AccountState || s.UnitDirectory != v.Manifest.UnitDirectory || s.Version != 1 || !signalaccount.SupportedNativeVersion(s.CLIVersion) || !safefs.ValidID(s.LinkOperation, "n") || !validDigest(s.LinkHash) {
 		return fmt.Errorf("native adoption paths or link ownership changed")
 	}
 	return nil

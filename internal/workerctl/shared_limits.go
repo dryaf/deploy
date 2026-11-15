@@ -455,7 +455,8 @@ func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths Resolved
 	if err = retainDeclaration(d, r.Desired, r.DesiredHash, r.DesiredScope); err != nil {
 		return result, true, err
 	}
-	completed, err := (JournalCoordinator{Directory: d}).Apply(ctx, pins, []LifecycleStep{step})
+	kindEnvelope := legacyTransitionKind(OperationJournal{Children: []ChildReference{{Name: step.Name()}}})
+	completed, err := (JournalCoordinator{Directory: d, Kind: kindEnvelope}).Apply(ctx, pins, []LifecycleStep{step})
 	if err != nil {
 		return result, true, err
 	}

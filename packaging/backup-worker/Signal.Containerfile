@@ -1,3 +1,5 @@
+# Legacy standalone/recovery fixture image. Fresh short-command setup uses
+# packaging/signal-native instead; this image is not its runtime artifact.
 # The separately qualified base supplies signal-cli, its JVM/native libraries,
 # and CA certificates on both target architectures. Never resolve a mutable tag.
 ARG SIGNAL_CLI_IMAGE

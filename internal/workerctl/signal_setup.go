@@ -105,7 +105,7 @@ func (s *signalSetupStep) helperPath() string {
 	return filepath.Join(s.gateway.Data, "signal", "artifacts", s.request.HelperSHA256, "deploy")
 }
 func (s *signalSetupStep) spec(op string, inbox relay.FreshInboxBootstrap, link signalaccount.Status) install.FreshSignalSpec {
-	return install.FreshSignalSpec{Version: 1, Operation: op, Root: s.paths.Service, Socket: s.paths.Socket, UnitDirectory: s.gateway.UnitDirectory, BinaryFile: s.helperPath(), BinarySHA256: s.request.HelperSHA256, CLIFile: s.paths.Executable, CLISHA256: s.request.SignalSHA256, CLIVersion: "0.14.9", AccountState: s.paths.Account, AccountFile: s.paths.AccountFile, AccountSHA256: inputDigest(s.account), RecipientFile: s.paths.RecipientFile, RecipientSHA256: inputDigest(s.recipient), LinkOperation: link.Operation, LinkHash: link.RecordHash, Inbox: inbox}
+	return install.FreshSignalSpec{Version: 1, Operation: op, Root: s.paths.Service, Socket: s.paths.Socket, UnitDirectory: s.gateway.UnitDirectory, BinaryFile: s.helperPath(), BinarySHA256: s.request.HelperSHA256, CLIFile: s.paths.Executable, CLISHA256: s.request.SignalSHA256, CLIVersion: signalaccount.NativeVersion, AccountState: s.paths.Account, AccountFile: s.paths.AccountFile, AccountSHA256: inputDigest(s.account), RecipientFile: s.paths.RecipientFile, RecipientSHA256: inputDigest(s.recipient), LinkOperation: link.Operation, LinkHash: link.RecordHash, Inbox: inbox}
 }
 func (s *signalSetupStep) record(op string) (signalSetupRecord, error) {
 	var r signalSetupRecord
@@ -223,7 +223,7 @@ func (s *signalSetupStep) Run(ctx context.Context, op string) error {
 	if linked.State == "uncertain" {
 		return signalLinkReviewRequired{Operation: op}
 	}
-	native := signalaccount.NativeCLI{Path: s.paths.Executable, SHA256: s.request.SignalSHA256, Version: "0.14.9"}
+	native := signalaccount.NativeCLI{Path: s.paths.Executable, SHA256: s.request.SignalSHA256, Version: signalaccount.NativeVersion}
 	output := s.display
 	if output == nil {
 		if linked.State != "linked" && linked.State != "reviewed" {

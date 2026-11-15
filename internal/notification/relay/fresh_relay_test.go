@@ -26,7 +26,7 @@ func TestFreshManagedRelayDirectAlertsWithCanonicalInbox(t *testing.T) {
 	source := filepath.Join(bin, "main.go")
 	testutil.Must(t, os.WriteFile(source, []byte(`package main
 import("fmt";"os")
-func main(){if len(os.Args)==2 && os.Args[1]=="--version" {fmt.Println("signal-cli 0.14.9");return};fmt.Println("synthetic-link-uri-no-network")}
+func main(){if len(os.Args)==2 && os.Args[1]=="--version" {fmt.Println("deploy-signal-native libsignal-0.96.4-v1");return};fmt.Println("synthetic-link-uri-no-network")}
 `), 0600))
 	cli := filepath.Join(bin, "signal-cli")
 	if out, err := exec.Command("go", "build", "-o", cli, source).CombinedOutput(); err != nil {
@@ -35,7 +35,7 @@ func main(){if len(os.Args)==2 && os.Args[1]=="--version" {fmt.Println("signal-c
 	testutil.Must(t, os.Chmod(cli, 0700))
 	raw, err := os.ReadFile(cli)
 	testutil.Must(t, err)
-	native := signalaccount.NativeCLI{Path: cli, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), Version: "0.14.9"}
+	native := signalaccount.NativeCLI{Path: cli, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), Version: signalaccount.NativeVersion}
 	accountPath := freshInboxTestParent(t)
 	status, err := signalaccount.LinkNative(context.Background(), accountPath, "fixture", testutil.ID(t, "n"), native, io.Discard)
 	testutil.Must(t, err)
@@ -81,7 +81,7 @@ func main(){if len(os.Args)==2 && os.Args[1]=="--version" {fmt.Println("signal-c
 		joined := strings.Join(args, " ")
 		switch {
 		case strings.HasSuffix(joined, "--version"):
-			_, err := fmt.Fprintln(out, "signal-cli 0.14.9")
+			_, err := fmt.Fprintln(out, "deploy-signal-native libsignal-0.96.4-v1")
 			return err
 		case strings.HasSuffix(joined, "listAccounts"):
 			_, err := fmt.Fprintf(out, `[{"number":"+10000000000","aci":%q}]`, fixtureAccount)

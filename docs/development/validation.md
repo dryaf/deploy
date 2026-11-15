@@ -4,6 +4,147 @@ This page preserves the latest useful verification boundary from the retired
 progress journals. It is not a continuously running test report. Current work is
 tracked in the [roadmap](../roadmap.md).
 
+## Native libsignal preview: 2026-11-15
+
+Fresh Signal setup selects the isolated Go/CGO transport described in
+[the native design](../design/signal-native.md). It pins signal-go revision
+`bd22346d07782a5adaee8ffb79f54c043200532f` and matching prebuilt Rust libsignal
+0.96.4 archives. Source/library checksums are mandatory, including cached inputs.
+The ordinary Deploy module has no new dependency and both helper architectures
+still build with CGO=0.
+
+Both native binaries build with a non-executable stack and a measured glibc 2.39
+floor. The final binaries pass the real relay's config-prefixed version probe and
+an offline FFI key round trip; ARM64 execution used QEMU plus a target sysroot and
+is diagnostic only. Build manifests retain executable/overlay digests and dynamic
+dependencies. No real Signal account was linked and no live send was made.
+
+| Artifact | SHA256 |
+| --- | --- |
+| `dist/signal-native/linux-amd64/deploy-signal-native` | `7808f923581a88c15b1f18aa4b6c5a60f9ef670f9600dab3996608bf157fb79d` |
+| `dist/signal-native/linux-arm64/deploy-signal-native` | `5bccfd79e5dbbe843f4ccb658edd1859bc1d60454260e4a9f4f0bc2bc68a729d` |
+
+Checks/logs under `dist/signal-native/`:
+
+- `final-sdk-race-amd64.log`: offline SDK FFI, SQLite, mock chat/provisioning/send,
+  prekey maintenance and adapter tests pass with Go race instrumentation; adapter
+  vet also passes. Version/command grammar, concurrent leases, private files,
+  symlink/hardlink damage, missing keys, foreign state versions, cancelled/wrong
+  accounts, uncertain single sends and interrupted linking are covered.
+- `core-focused-race.log`: account, relay, fresh installer and coordinator setup
+  race cases pass, including ACI destination refusal before linking.
+- `core-vet.log`: full ordinary-module vet passes. Both static helper builds,
+  documentation links/reference consistency and final diff whitespace pass.
+- `final-executable-probes.json` and `build-input-rejection-probes.json`: exact
+  final binary hashes/FFI/version probes and offline refusal of missing, tampered
+  or symlinked cached build inputs.
+- `build-input-tests.log`: six offline build-input regressions pass; tampered
+  downloads never become installable inputs and cached corruption is refused
+  without replacement or network fallback. `make test-signal-native` includes them.
+- `arm64-cortex-a72-ffi.log`: the SDK's complete FFI test binary passes under
+  QEMU's Cortex-A72 CPU model, including prekey/session encryption/decryption,
+  signatures and Kyber. The first manual invocation used the wrong working
+  directory and could not find its backup fixture; that diagnostic is retained
+  separately. This is emulated crypto coverage, not native Pi qualification.
+- `arm64-cortex-a72-adapter.log`: the adapter's complete offline suite also passes
+  under that CPU model, including SQLite persistence and interrupted linking.
+- `core-regular.log`: full regular regression passes with the explicit 60-minute
+  package budget, including the complete installer package (2133.308s) and
+  compiled worker CLI package (2933.867s).
+
+An initial focused run could not open local Unix sockets in the restricted
+sandbox; the socket-enabled focused/race checks pass. An earlier standalone full
+installer run hit Go's default cumulative 10-minute package timeout; its
+`notification-tests.log` remains diagnostic and is not a pass. The final ordinary
+suite uses the repository's explicit longer package budget.
+
+The frozen `dist/first-release-final.tar.gz` still matches its original checksum.
+It is the earlier Telegram candidate, not this new Signal preview. Development
+helpers under `dist/signal-native/helpers/` do not constitute a rebuilt matching
+backup image kit. Native Pi ABI/resource behavior and actual Signal linking,
+recipient visibility, receive upkeep, outages and reboot remain in FR-L12.
+
+## Critical-review fixes: 2026-11-14
+
+The replacement candidate passed full regular/vet and the existing core race
+matrix on frozen Go source. The audit now requires 15 core roots, including the
+preloaded-image setup and real Quadlet generator regressions. All 55 installer,
+50 runtime and three offline native-helper recovery cases passed their audits;
+all 41 compiled CLI scenarios passed in regular and race runs. Valid Go cache
+results were reused where applicable. Regular results: 8041 passing test
+events/83 recorded skips; core package race: 3897 passes/39 skips.
+
+Setup uses the missing-image policy for exact preloads. Real network-isolated
+Podman checks pass for both architectures while absent digests still fail. OCI
+verification requires the effective embedded executable to match its catalog
+helper; both real mixed-build pairs are refused. Read-only shared verification
+succeeds without writing. Eight packaging tests and twelve gate-audit tests pass.
+
+Actual image probing also found a nested-validator UID/proc defect. Setup/capture
+now preserve the worker's nonzero UID/GID with keep-id and a proc-only mask
+exception, retaining all dropped capabilities, no new privileges and a read-only
+root. The native amd64 image passes isolated SQLite validation, SSH user lookup
+and unchanged host file ownership. Other containers receive no proc exception.
+Probe cgroups were disabled; the actual user manager and cgroups remain unqualified.
+
+Both helpers/images were rebuilt, matched and loaded by catalog digest in a fresh
+private store. ARM64 helper/tool execution was emulated; its nested validator
+failed namespace creation and is diagnostic only. Native ARM64 validation remains
+mandatory in [FR-L01](first-release-live.md). No live qualification is claimed.
+
+Candidate: `dist/first-release-final/` and `dist/first-release-final.tar.gz`.
+Evidence: `dist/workspaces/first-release-review-fixes-evidence/`, including the
+frozen source, complete result logs/audits, retained failed probes, source/patch
+inventory and artifact checksums. The implementation patch reconstructs every
+inventoried source file from its recorded base. The previous reviewed candidate
+is preserved in `dist/first-release-before-review-fixes/`; intermediate stopped
+runs and the failed emulation probe are not passing gate evidence.
+A concurrent broad-race attempt also failed LED-output and Signal-only preview
+workflows; three focused LED and one complete focused Signal diagnostic run
+passed without reproducing them. Their original cause remains unconfirmed. The
+failed attempt is retained, and no concurrent-stress pass or production fix for
+those intermittent failures is claimed. The final mandatory race gate ran after
+the regular gate.
+
+## Consolidation baseline: 2026-11-14
+
+The [narrowed release scope](../plans/first-release.md) has completed its software
+consolidation and packaging gate. [Live observations](first-release-live.md)
+remain pending and will be performed by the operator.
+
+| Check | Final result / boundary |
+| --- | --- |
+| Regular and vet | Full module passed, including all 41 compiled CLI scenarios; mandatory core result audit passed |
+| Core race | Full other packages plus 55 installer/50 runtime cases passed; required-result audits reject missing/skipped cases; all 41 CLI scenarios passed |
+| Extended race | Whole-module installer/runtime preview stress deliberately stopped; incomplete, not a pass |
+| Fixed recovery | Three tagged native-helper fixtures passed under race, using synthetic managers/observations; required-result audit passed |
+| Transition regressions | Durable phase retries, changed input, missing history/canonical drift, original ownership and separate qualification covered; the three continuation scenarios passed (361.169s) |
+| Packaging | Both static helpers and pinned images built; exact helper hashes, OCI manifest/config/layer/archive hashes, empty-store loading and native/emulated image smoke checks passed |
+| Documentation/tools | Local links/reference, image corruption checks and twelve gate-audit cases passed |
+| External observations | Pending: live providers, actual rootless user manager/host, native ARM64, physical LEDs and real application restore |
+
+The broad regular run exposed a staged producer classification and an equivalent
+backup-only continuation failure; both were fixed and final regressions passed.
+The expanded package budget is 60 minutes. The race fixture's old eight-minute
+child limit was insufficient; test budgets changed to 15/16 minutes. A later run
+exposed initial-service journal replacement between open and fstat. Bounded
+fresh-path JSON read retries repeat all checks without changing direct opens/locks.
+The deterministic regression covers replacement, hardlinks, permissions, bounded
+failure and mutating-open rejection.
+Full regular/vet and the audited core race matrix include that fix. The original
+whole-module stress run was stopped in deferred installer/runtime preview tests;
+it is not a passing race gate. Core profiles and exact commands are explicit in
+`scripts/check-first-release-results.py` and `software-gate.json`.
+Initial failures, restricted environments and superseded attempts are diagnostic
+evidence, not passing gates.
+
+Baseline candidate: `dist/first-release-before-review-fixes/`. Evidence:
+`dist/workspaces/first-release-consolidation-evidence/`, including final JSON
+results, skip inventory, software-gate record, source/artifact hashes and patch.
+Earlier `dist/first-release/`, `dist/first-release-before-startup-fix/` and
+`dist/first-release-before-json-read-fix/` candidates are superseded. Final
+source/artifacts include the startup read fix.
+
 ## Original implementation baseline
 
 The original implementation recorded 84/84 software criteria: deployment 10,

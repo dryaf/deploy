@@ -1,12 +1,165 @@
 # Progress checkpoint
 
-Ordinary YAML steps 1–54 and shared-configuration SC1–SC5 are implemented.
-SC5 verification completed on **2026-11-09, 00:32 Europe/Vienna**.
-No implementation or test process is left running by this task.
+## Implemented: native libsignal direct-alert preview (2026-11-15)
 
-The [roadmap](docs/roadmap.md) lists the remaining scope.
+Fresh Signal setup now selects a separate `deploy-signal-native` Go/CGO child,
+using checksum-pinned signal-go bindings and Rust libsignal 0.96.4 for Linux
+amd64/ARM64. Deploy's main module and CGO=0 helpers retain their existing build.
+The owned Unix relay, executable/account pins, uncertainty fences and recipient
+approvals remain in Deploy. Historical signal-cli pins stay distinct; existing
+signal-cli account state is not imported or silently relinked.
 
-## Latest work: shared configuration SC5 (step 54)
+The initial surface is fresh named-device linking, local public identity probes,
+direct text alerts to recipient ACI UUIDs and receive/session/prekey maintenance.
+Phone-number discovery, groups, attachments, history transfer and Signal commands
+are outside this preview. Private native state has an exclusive child lock,
+strict file checks and separately synced started/completed link markers. Interrupted
+linking cannot automatically repeat. The local key seals the account blob, not
+the whole SQLite database; all state remains credential material.
+
+The separate build script verifies source and native-library checksums on download
+and cache use, tests the SDK/adapter without a real Signal account, checks the
+actual relay version-probe grammar, records dynamic dependencies and disables
+the executable stack. Both binaries build; the verified ABI floor is glibc 2.39.
+ARM64 FFI execution under emulation is diagnostic, not native Pi qualification.
+The [transport design](docs/design/signal-native.md), worker guide, acceptance
+gate, live checklist and persisted-format ledger describe this boundary.
+
+Full regular regression passes, including the complete installer package
+(2133.308s) and compiled worker CLI package (2933.867s). Focused
+native/fresh-service/setup race tests, offline SDK/adapter race tests, six build
+input-integrity tests, full-module/adapter vet and documentation/reference checks
+also pass. Under Cortex-A72 emulation, all 57 FFI tests and all 11 top-level
+adapter tests pass; no native Pi or real Signal qualification is claimed.
+Results and diagnostic attempts are recorded in
+[validation](docs/development/validation.md). Builds/logs are separate in
+`dist/signal-native/`.
+The frozen `dist/first-release-final/` Telegram candidate remains unchanged and
+does not contain or qualify this new preview. Actual account linking, message
+visibility, outage/reboot behavior and native Pi resources remain operator tests.
+
+## Completed: critical-review fixes (2026-11-14)
+
+All three review findings and one further actual runtime blocker are fixed:
+
+- Setup reuses exact preloaded images with the missing-image pull policy. Real
+  network-isolated Podman checks pass for both architectures and still reject a
+  missing digest; the old policy's failure is retained as a regression control.
+- Portable-kit verification reads OCI layers and requires the effective embedded
+  executable to match the catalog helper. Replacements, compression, whiteouts
+  and invalid helper paths are covered; both real mixed-build pairs are refused.
+- Verify-only opens the existing lock read-only with shared locking, writes
+  nothing and succeeds on both synthetic and actual read-only kits.
+- Setup and capture use an explicit nonzero worker UID/GID with keep-id and a
+  proc-only mask exception for the nested validator. All capabilities remain
+  dropped; no new privileges, private namespaces and a read-only root remain
+  enforced. Other containers receive no proc exception. The actual native amd64
+  image passes isolated SQLite validation, SSH user lookup and host file ownership
+  checks. Probe cgroups were disabled; actual manager/cgroup qualification remains
+  pending.
+
+Fresh full regular tests/vet and the audited core race gate passed on the frozen
+Go source. Regular: 8041 passing test events and 83 recorded skips;
+core package race: 3897 passes and 39 skips. All 41 compiled
+CLI scenarios passed in both runs. The result audit now requires 15 core roots,
+including setup and the actual Quadlet generator, plus all 55 installer/50 runtime
+race cases and three uncached offline native-helper recovery fixtures. Valid Go
+cache results were reused where applicable. Eight image-kit tests, twelve gate
+audit tests and final documentation/reference checks passed.
+
+The replacement candidate is `dist/first-release-final/` and
+`dist/first-release-final.tar.gz`. Both static helpers and OCI images were rebuilt,
+matched and loaded under their catalog digests in a fresh private store. Exact
+source, patch, commands/results, diagnostic failures and checksums are recorded in
+`dist/workspaces/first-release-review-fixes-evidence/` and the candidate.
+The previous reviewed kit is retained as `dist/first-release-before-review-fixes/`.
+An intermediate kit and deliberately stopped test runs before the validator fix
+remain diagnostic; none are counted as final gate passes. A later concurrent
+broad-race attempt failed LED-output and Signal-only preview workflows. Three
+focused LED runs and one complete Signal run passed with diagnostic overlays,
+but did not establish the original cause. The failures are retained separately;
+no concurrent-stress pass or production fix for them is claimed. The final
+mandatory race gate ran after the regular gate.
+
+ARM64 helper/tool smoke execution was emulated. Its nested validator failed at
+namespace creation under emulation; that failed probe is retained, not a pass.
+Native ARM64, live providers, actual systemd/cgroups, physical LEDs and real
+application restore observations remain in the operator's
+[live checklist](docs/development/first-release-live.md). Extended whole-module
+preview race stress remains incomplete. No staging, commit, publication, fixture
+cleanup or subagents.
+
+## Completed: first-release software consolidation (2026-11-14)
+
+The agreed implementation steps 1–6 are complete. The operator confirmed that
+existing installations/snapshots are disposable fixtures and will perform live
+qualification separately. The [first-release contract](docs/plans/first-release.md)
+supersedes SC6 as the immediate priority; SC6/SC7/SC8 remain deferred backlog.
+
+1. Core scope is backups plus Telegram on one shared host/UID, including explicit
+   fixed-configuration recovery. Commands, direct Signal and fixed LEDs are
+   optional previews; general recovered updates, identity expansion and arbitrary
+   combinations are deferred.
+2. The [compatibility ledger](docs/development/persisted-formats.md) records the
+   fixture-only baseline. Existing readers/digests remain intact. New pilot
+   coordinator journals separate format version 2 from explicit operation kinds.
+3. Shared classification, typed operation selection, common predecessor validation
+   and ordered phase execution retain explicit domain ownership and safety checks.
+4. Producer policy and shared activity use that machinery. Staged edits use the
+   full compiled producer validator. Equivalent declarations retain their gateway
+   after independently applied backup-only policy, with exact canonical/private
+   input/scope checks. Atomic journal replacement during startup uses bounded
+   fresh-path JSON read retries with all file safety checks repeated; direct opens
+   and locks are unchanged. Other families retain their existing adapters.
+5. Full regular/vet and the audited core race matrix passed. All 41 compiled CLI
+   scenarios passed in regular/race runs; required audits passed for 13 core,
+   55 installer and 50 runtime roots. Three additional
+   offline native-helper fixed-recovery fixtures passed under race and their
+   required-result audit passed. Optional skipped environments remain recorded.
+6. Static amd64/ARM64 helpers and pinned backup images are packaged in
+   `dist/first-release-before-review-fixes/`, with a verified catalog and portable OCI archives.
+   Both images contain the exact final helpers, passed offline smoke checks and
+   loaded under their catalog identities in a new empty store. ARM64 smoke
+   execution was emulated; it is not native Pi qualification.
+
+Final regular package seconds: backup 220.121, installer 1815.443,
+runtime 412.447, coordinator 2533.58.
+Race seconds: full backup 2818.344 and coordinator 3431.192
+(their valid caches were reused by the final scoped command); selected core
+installer 1500.513 and runtime 242.568.
+The original race attempt exceeded an eight-minute child-fixture budget; test
+limits became 15 minutes/16 minutes. A subsequent run exposed an atomic journal
+replacement/startup read race. Its deterministic regression fails without the
+bounded read retry and passes with it; hardlinks, unsafe permissions, repeated
+replacement and mutating opens remain rejected. The final regular/vet/core-race
+gates and packaged binaries include this production fix. Earlier attempts are
+retained as diagnostic evidence.
+
+The extended whole-module race attempt was deliberately stopped in installer and
+runtime preview/recovery stress; it did not pass. That matrix included deferred
+command/Signal/LED work and exceeded the intended core maintenance cost. The
+mandatory core gate instead runs full other packages plus the explicit 55/50
+service lists; every required case must actually pass. No actual fixture failure
+or data-race warning was ignored. Full regular coverage remains mandatory.
+
+The permanent `make first-release-software-check` records JSON results and fails
+if mandatory core cases/packages or native recovery cases are missing/skipped.
+`make first-release-image-kit` requires core artifacts and preserves exact OCI
+manifest/config/layer digests. Python corruption/gate-audit tests and final
+local documentation/reference checks pass.
+
+Evidence and exact commands/results are in
+`dist/workspaces/first-release-consolidation-evidence/`. Its final manifest,
+source inventory, implementation patch and candidate checksums identify the
+reviewable source/artifacts. Superseded failures/timeouts remain diagnostic,
+not passing evidence. The earlier `dist/first-release/` package is superseded.
+
+**Next: operator live tests** from
+[the checklist](docs/development/first-release-live.md). No live provider, actual
+user-manager, native ARM64, physical LED or real application restore observation
+has been claimed. No staging, commit, publication, fixture cleanup or subagents.
+
+## Previous work: shared configuration SC5 (step 54)
 
 Both short worker commands now coordinate `notification_worker.enabled`,
 `backup_worker.enabled` and `backup_worker.notifications.enabled` for the retained
@@ -305,9 +458,10 @@ changes, qualification renewals and LED/foreign-client retention.
 
 ## Next work
 
-SC1–SC5 are complete. Continue with **SC6: typed policy continuation after recovery**,
-using the row prerequisites and acceptance cases in the shared configuration plan.
-SC6–SC8 remain implementation work.
+SC1–SC5 are complete. The approved [first-release consolidation](docs/plans/first-release.md)
+software work is complete. The next action is the operator live checklist.
+SC6–SC8 remain deferred implementation work rather than prerequisites for the
+core first release.
 Step 49 is already integrated: do not reapply its integration script or copy its old workspace over
 the root. Preserve existing work and `dist/checkpoints/`; no reset, cleanup,
 staging or commit is authorized by this checkpoint. No subagents were used.

@@ -269,13 +269,15 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 			pattern += "/(read|mutation)-command-" + commandSuite + "$"
 		}
 	}
-	args = append(args, "--ro-bind", filepath.Join(dir, "generator"), "/usr/lib/systemd/system-generators/podman-system-generator", "--remount-ro", "/", "--chdir", "/tmp/wux", "--", "/tmp/wux/test", "-test.run="+pattern, "-test.v", "-test.timeout=8m")
+	// The complete base fixture includes enrollment, commands and LED histories.
+	// Race-instrumented inspection outgrew the original eight-minute child limit.
+	args = append(args, "--ro-bind", filepath.Join(dir, "generator"), "/usr/lib/systemd/system-generators/podman-system-generator", "--remount-ro", "/", "--chdir", "/tmp/wux", "--", "/tmp/wux/test", "-test.run="+pattern, "-test.v", "-test.timeout=15m")
 	cmd := exec.Command("bwrap", args...)
 	cmd.Env = append(os.Environ(), "DEPLOY_BACKUP_CLI_CHILD=1", "PATH=/usr/bin:/bin", "HOME=/tmp/wux/manager", "USER=manager", "XDG_CONFIG_HOME=", "XDG_STATE_HOME=", "XDG_DATA_HOME=", "XDG_RUNTIME_DIR=")
 	var output process.Buffer
 	output.Limit = 64 << 10
 	cmd.Stdout, cmd.Stderr = &output, &output
-	if e := process.Run(cmd, 9*time.Minute, time.Second); e != nil {
+	if e := process.Run(cmd, 16*time.Minute, time.Second); e != nil {
 		diagnostics, _ := os.ReadFile(filepath.Join(dir, "ssh-errors.log"))
 		managerErrors, _ := os.ReadFile(filepath.Join(dir, "manager/manager-errors.log"))
 		runtimeLog, _ := os.ReadFile(filepath.Join(dir, "manager/runtime.log"))

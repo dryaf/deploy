@@ -19,7 +19,18 @@ import (
 func AssembleBundle(directory string, inputs Catalog, requireComplete bool) (Catalog, []string, error) {
 	return assembleBundle(directory, inputs, requireComplete, nil)
 }
+
+// AssembleCoreBundle packages the first-release Telegram/backup profile. Native
+// Signal, relay and LED artifacts are optional, but are verified when supplied.
+func AssembleCoreBundle(directory string, inputs Catalog, requireComplete bool) (Catalog, []string, error) {
+	return assembleBundleProfile(directory, inputs, requireComplete, true, nil)
+}
+
 func assembleBundle(directory string, inputs Catalog, requireComplete bool, boundary func(string) error) (Catalog, []string, error) {
+	return assembleBundleProfile(directory, inputs, requireComplete, false, boundary)
+}
+
+func assembleBundleProfile(directory string, inputs Catalog, requireComplete, core bool, boundary func(string) error) (Catalog, []string, error) {
 	var result Catalog
 	if inputs.Version != 1 || !config.ValidInventoryName(inputs.Release) || len(inputs.Linux) != 2 {
 		return result, nil, fmt.Errorf("bundle requires version 1, a named release and Linux amd64/arm64")
@@ -35,18 +46,24 @@ func assembleBundle(directory string, inputs Catalog, requireComplete bool, boun
 		}
 		for _, v := range []struct{ name, value string }{{"backup_image", a.BackupImage}, {"relay_image", a.RelayImage}} {
 			if v.value == "" {
-				missing = append(missing, arch+"."+v.name)
+				if !core || v.name == "backup_image" {
+					missing = append(missing, arch+"."+v.name)
+				}
 			} else if err := config.PinnedWorkerImage(v.value); err != nil {
 				return result, nil, fmt.Errorf("%s %s: %w", arch, v.name, err)
 			}
 		}
 		if a.Signal == nil {
-			missing = append(missing, arch+".signal")
+			if !core {
+				missing = append(missing, arch+".signal")
+			}
 		} else if err := VerifySignalArtifact(*a.Signal, arch); err != nil {
 			return result, nil, fmt.Errorf("%s Signal: %w", arch, err)
 		}
 		if a.LEDs == nil {
-			missing = append(missing, arch+".leds")
+			if !core {
+				missing = append(missing, arch+".leds")
+			}
 		} else if _, err := ledartifact.Verify(a.LEDs.File, a.LEDs.SHA256); err != nil {
 			return result, nil, fmt.Errorf("%s LED archive: %w", arch, err)
 		}
