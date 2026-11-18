@@ -1,9 +1,14 @@
 # Roadmap
 
-Updated 2026-11-14. This is the current list of unfinished work. Implementation
+Updated 2026-11-18. This is the current list of unfinished work. Implementation
 resumed after the step-49 checkpoint. [Progress checkpoint](../progress.md) records
 the integrated source, isolated work in progress, test evidence and resume steps.
 Lasting behavior belongs in user guides and design references.
+
+The README, getting-started flow and primary YAML examples now share the Pi/server
+workflow. An annotated supported reference accompanies the minimal guided sample;
+the CLI groups everyday operations and exposes separate offline worker/specialist
+help. Copyable inventories and help entry points are mandatory software checks.
 
 The original worker implementation recorded **84/84 software criteria**. The newer
 YAML usability milestone is **still in progress** and has its own acceptance
@@ -16,33 +21,72 @@ validator UID/proc profile. Fresh software gates and replacement artifacts are
 recorded in [validation](development/validation.md); operator live qualification
 remains pending.
 
+The 2026-11-18 critical monitoring review fixes are implemented: bounded-outbox
+recovery, guarded message horizons, durable source retirement and physical history
+limits. The previous kit is held; use the rebuilt matching candidate in the
+[current handoff](development/pi-server-handoff.md). Current evidence and remaining
+operator observations are recorded in [validation](development/validation.md).
+
+The second review's inspection, guided-resume and interrupted-uninstall fixes
+are implemented, including immutable runtime validation during concurrent reads.
+Their regressions are mandatory in the software gate. The current matching kit
+and its exact verification boundary are recorded in the handoff and validation.
+
+## Pi/server operating workflow
+
+The Pi-local [read-only web overview](workers/web-overview.md) is implemented for
+live qualification. It reuses domain inspection, stored metrics/history and
+non-acknowledging receipt inspection. Browser mutations, public/LAN hosting and
+new orchestration remain outside scope. Exact candidate checks are in validation.
+
+The operator selected complete direct Signal alerts and general server monitoring
+for the Pi/application-server topology. The implementation now includes private
+self/phone/ACI recipient setup, private linking QR, reviewed same-account relink,
+independent monitor producer enrollment, restricted read-only remote probes,
+incident/outbox persistence, bounded history and guided service activation.
+See [implementation checkpoints](plans/signal-monitoring.md),
+[monitoring](workers/monitoring.md) and [Signal](workers/signal.md).
+
+The selected software gate and matching kit are complete; extended stress runs
+that hit deadlines remain unpassed and are recorded separately. Earlier candidates below are
+historical frozen evidence and do not contain these features. Live Pi/provider,
+production-source and restore observations remain with the operator. General
+monitor/Signal disaster recovery, Signal commands/groups/attachments, anomaly
+rules and OTLP remain outside this operating scope.
+
 ## First-release priority
 
-Fresh Signal preview is switching to the separate
-[Go/CGO libsignal transport](design/signal-native.md), with pinned amd64/ARM64
-inputs, explicit backend identity and a fresh state format. The frozen
-`dist/first-release-final` Telegram candidate predates this change and remains
-unchanged. New source validation and Signal's separate live qualification must
-not be inferred from that candidate's earlier gate results.
+Use `deploy workers setup SERVER` with the matching
+`dist/pi-server-candidate/` kit and the [current handoff](development/pi-server-handoff.md).
+The guide combines private input setup, checks, staging, explicit test sends,
+manual backup, recorded qualification and separate backup/monitor activation.
+It cannot supply the operator's live observations.
 
-The [agreed first-release contract](plans/first-release.md) supersedes completing
-the entire YAML matrix before release. The bounded producer/activity transition
-consolidation, compatibility ledger, enforced core software gate and complete
-core candidate packaging are implemented and verified. Next are the operator
-live backup/Telegram setup, restore and fixed-configuration recovery observations. Optional Telegram commands, direct
-Signal and fixed LEDs are previews. The [compatibility ledger](development/persisted-formats.md)
-records the operator's confirmation that existing state is disposable fixtures.
+The [agreed first-release contract](plans/first-release.md) supersedes finishing
+every YAML matrix cell. Software checks and artifact provenance are recorded in
+[validation](development/validation.md) and progress.md. The
+[compatibility ledger](development/persisted-formats.md) retains the operator's
+confirmation that historical installations are disposable fixtures.
+
+`dist/first-release-final/`, `dist/signal-preview-candidate/` and
+`dist/worker-setup-candidate/` are earlier frozen checkpoints. Their source,
+helpers and evidence do not establish readiness of the new monitoring/relink
+workflow. Keep their independent checksums and evidence intact.
 
 SC6/SC7 general recovered updates, SC8 arbitrary composition, Signal commands,
-new command authority/audiences and production LED device/mapping replacement
-remain backlog. Existing implementation/evidence and safety checks are retained.
+new command authority/audiences and production LED replacement remain backlog.
 Use the [software gate](plans/first-release.md#software-completion-gate) and
-[operator live checklist](development/first-release-live.md); live checks will be
-performed by the operator after software work. The sections below preserve the
-broader work inventory rather than making every item a first-release blocker.
+[operator live checklist](development/first-release-live.md). The sections below
+retain the broader inventory without making every item a release blocker.
 
 ## What works today
 
+- Pi/remote host monitoring, bounded history, HTTP/service/container/file/SQLite
+  metadata probes, independent incident recovery and restricted source keys.
+- Private Signal QR/self/phone/ACI setup and reviewed same-account session
+  relinking, preserving queues/ownership and requiring fresh qualification.
+- Guided first setup and a read-only worker/source prerequisite report through
+  `deploy workers`; existing individual commands remain available.
 - Version-3 `server.yaml`, home-directory defaults, private credential-file
   references, guided missing-input prompts and unattended configuration.
 - Short install, plan, status and resume commands for fresh Telegram and fresh
@@ -660,40 +704,40 @@ Telegram/Signal provider requests retain their normal internet routing unless th
 administrator separately configures an egress route. Document these boundaries
 without promising zero public exposure from an address field alone.
 
-## Planned monitoring: uptime, embedded telemetry and anomaly detection
+## Monitoring: implemented operating workflow and later telemetry work
 
-Requested 2026-11-07; not implemented yet and outside the current worker usability
-milestone. Design this alongside the planned uptime worker so availability checks
-and optional telemetry share one monitoring model. A Raspberry Pi may monitor
-local services and remote VPS applications without requiring a cloud service or
-a separate observability stack. Final worker and YAML field names remain to be
-designed.
+Requested 2026-11-07; the selected Pi/server workflow now implements the first
+monitoring phase through `monitor_worker` and `deploy monitor-worker`. Local and
+remote host metrics, availability probes, bounded history and explicit alerts
+share one model without a separate observability stack. Native Pi benchmarking,
+per-service/container resource metrics and the later telemetry phases remain.
 
 ### Phase 1: probes, bounded history and explicit thresholds
 
-- [ ] Configure monitoring through the existing version-3 `server.yaml` inventory
+- [x] Configure monitoring through the existing version-3 `server.yaml` inventory
   and short worker commands. Use home-directory defaults with optional path
   overrides and private credential-file references.
-- [ ] Add HTTP availability and latency probes, plus narrowly authorized remote
-  observations for service/container memory, disk space and SQLite DB/WAL file
-  sizes. Reuse named SSH hosts and verified host keys, with bounded timeouts and
-  concurrency. Define an allowlisted helper protocol for remote observations.
-- [ ] Reuse notification-worker producer interfaces, routes, incident/recovery
+- [x] Add HTTP availability and latency, host CPU/memory/disk/uptime, literal
+  service/container state and SQLite DB/WAL metadata probes. Reuse inventory
+  hosts and verified host keys through separately enrolled forced-command keys,
+  an allowlisted helper protocol, bounded timeouts and concurrency.
+- [x] Reuse notification-worker producer interfaces, routes, incident/recovery
   handling and LED ownership. Keep provider credentials and LED arbitration in
   the existing gateway; recovering one probe must not clear another fault or
   another client's output.
-- [ ] Store samples in an embedded SQLite database with stable host/probe/series
+- [x] Store samples in an embedded SQLite database with stable host/probe/series
   identity, units, observation time and result status. Batch writes, impose hard
   database/WAL and free-space limits, and prune retention in bounded batches.
-  Define acceptable sample loss separately from durable incident/delivery state;
-  consider WAL with `synchronous=NORMAL` only for loss-tolerant sample history.
-- [ ] Support explicit thresholds with consecutive-breach and recovery rules,
+  Keep acceptable sample loss separate from durable incident/delivery state.
+- [x] Support explicit thresholds with consecutive-breach and recovery rules,
   deduplicated alerts and reminders. Treat probe failure, stale/missing data and
   confirmed recovery as distinct states. Monitor the telemetry worker's own
   freshness and define behavior during network outages and restarts.
-- [ ] Treat WAL size as an observation, not proof of failed checkpointing: combine
-  size, sustained growth and disk-space thresholds. Do not checkpoint or modify
-  application databases as a side effect of monitoring.
+- [x] Treat WAL size as an observation with explicit thresholds, not proof of
+  failed checkpointing. Do not checkpoint or modify application databases as a
+  side effect of monitoring. Sustained-growth rules remain later telemetry work.
+- [ ] Add per-service/container memory and resource metrics if their operational
+  value justifies the additional collection policy and compatibility cost.
 - [ ] Benchmark on Raspberry Pi/ARM64 and a small VPS using a declared probe
   count, interval and retention. Treat under 25 MiB RAM as an initial target;
   report worker RSS, SQLite cache, helper-process peaks, CPU and disk writes.
@@ -729,7 +773,7 @@ designed.
 
 ## Later product work
 
-Real vulnerability and uptime workers remain outside the current implementation
-milestone. Existing synthetic producers exercise their shared interfaces; they
-are not production scanners or monitors. The monitoring phases above define the
-planned uptime/telemetry work; the vulnerability worker remains separate.
+The general monitor now supplies the supported uptime/host/probe workflow.
+Existing synthetic vulnerability/uptime producers remain interface fixtures;
+they are not production scanners. A real vulnerability worker and the later
+telemetry phases above remain separate work.

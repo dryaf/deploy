@@ -53,7 +53,13 @@ func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) 
 	}
 	d := *s.Desired
 	switch kind {
+	case "monitor-worker":
+		if d.Monitor == nil {
+			return omittedDeclarationPlan(p, d)
+		}
+		p.Actions = []string{"reserve an independent monitoring producer and SSH keys", "enroll bounded read-only source observations", "bind all declared gateway consumers", "install inactive service and private runtime", "collect actual observations, qualify and explicitly activate"}
 	case "backup-worker":
+		d = backupDesired(d)
 		if d.Backup == nil {
 			return omittedDeclarationPlan(p, d)
 		}
@@ -112,15 +118,15 @@ func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) 
 	case "qualify":
 		p.Actions = []string{"verify the current completed enrollment and qualification binding", "collect operator observations and evidence file digests", "retain a resumable private draft and record supplied observations without activation"}
 	case "activate":
-		if kind != "backup-worker" {
+		if kind != "backup-worker" && kind != "monitor-worker" {
 			return p, fmt.Errorf("notification delivery admission uses apply after qualification")
 		}
 		p.Actions = []string{"verify exact installed declaration and current qualification", "verify a recent successful backup, restricted sources and reporting ownership", "enable the declared schedule and reconcile any retained activation intent"}
 	case "run":
-		if kind != "backup-worker" {
+		if kind != "backup-worker" && kind != "monitor-worker" {
 			return p, fmt.Errorf("the short run command is for backup-worker; notification workers run under their managed service")
 		}
-		if !config.WorkerEnabled(d.Backup.Enabled) {
+		if kind == "backup-worker" && !config.WorkerEnabled(d.Backup.Enabled) || kind == "monitor-worker" && !config.WorkerEnabled(d.Monitor.Enabled) {
 			return p, fmt.Errorf("enable and apply the backup declaration before requesting a manual run")
 		}
 		p.Actions = []string{"verify exact installed declaration, artifact and owned backup service", "request a manual backup only if the service is idle; retain timer state", "inspect actual backup results separately before schedule activation"}
@@ -145,7 +151,10 @@ func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) 
 func ResolvePlan(p Plan, s config.ServerConfig, f TargetFacts, defaultCatalog string) (Plan, error) {
 	var declared config.WorkerPaths
 	var artifact config.WorkerArtifacts
-	if p.Worker == "backup-worker" {
+	if p.Worker == "monitor-worker" {
+		declared = s.Desired.Monitor.Paths
+		artifact = s.Desired.Monitor.Artifacts
+	} else if p.Worker == "backup-worker" {
 		declared = s.Desired.Backup.Paths
 		artifact = s.Desired.Backup.Artifacts
 	} else {
@@ -167,7 +176,7 @@ func ResolvePlan(p Plan, s config.ServerConfig, f TargetFacts, defaultCatalog st
 	if !f.UserManager {
 		p.Missing = append(p.Missing, "target.user_manager")
 	}
-	disabling := p.Worker == "notification-worker" && !config.WorkerEnabled(s.Desired.Notification.Enabled) || p.Worker == "backup-worker" && !config.WorkerEnabled(s.Desired.Backup.Enabled)
+	disabling := p.Worker == "notification-worker" && !config.WorkerEnabled(s.Desired.Notification.Enabled) || p.Worker == "backup-worker" && !config.WorkerEnabled(s.Desired.Backup.Enabled) || p.Worker == "monitor-worker" && !config.WorkerEnabled(s.Desired.Monitor.Enabled)
 	disabling = disabling || sharedActivityStopping(*s.Desired, p.Server)
 	if !f.Linger && !disabling {
 		p.Missing = append(p.Missing, "target.linger")
@@ -290,6 +299,9 @@ func flattenPolicy(d config.DesiredWorkers) map[string]any {
 	return out
 }
 func changeClass(field string) string {
+	if strings.HasPrefix(field, "monitor_worker.") {
+		return "monitor_update"
+	}
 	switch {
 	case strings.HasPrefix(field, "backup_worker.retire_sources"):
 		return "source_retirement"
@@ -325,6 +337,12 @@ func changeClass(field string) string {
 }
 
 func MissingForWorker(kind string, d config.DesiredWorkers) []string {
+	if kind == "monitor-worker" {
+		d.Backup = nil
+		d.Notification = nil
+		return d.MissingInputs()
+	}
+	d.Monitor = nil
 	if kind == "notification-worker" {
 		d.Backup = nil
 	} else if d.Backup == nil || !config.WorkerEnabled(d.Backup.Enabled) || !config.WorkerEnabled(d.Backup.Notifications.Enabled) || d.Backup.Notifications.Worker == "" {

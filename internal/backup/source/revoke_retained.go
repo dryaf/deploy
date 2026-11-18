@@ -47,6 +47,11 @@ func revokeRetainedSource(home string, r SourceEnrollmentRequest) (SourceEnrollm
 		return result, err
 	}
 	defer sshDir.Close()
+	authorizedLease, err := sshDir.Lock("deploy-authorized-keys.lock", true, true)
+	if err != nil {
+		return result, err
+	}
+	defer authorizedLease.Close()
 	info, err := sshDir.File().Stat()
 	if err != nil || info.Mode().Perm()&0077 != 0 {
 		return result, fmt.Errorf("source .ssh must be private")

@@ -1,21 +1,54 @@
 # Acceptance gates and historical criteria
 
-The **first-release gate** is [the agreed scope and software criteria](../plans/first-release.md).
-The operator completes [the separate live checklist](first-release-live.md) after
-software delivery. Core backup/Telegram recovery is required; general recovered
-YAML updates, command expansion, Signal intake, production LED replacement and
-arbitrary combinations are deferred. Optional preview workflows retain all safety
-checks but do not enlarge the core packaging/acceptance gate.
+The current [first-release scope](../plans/first-release.md) includes the supported
+Pi/server workflow: backup, server monitoring and a local shared notification
+gateway, with Telegram or native Signal direct alerts. The operator completes
+[the live checklist](first-release-live.md) after software delivery. General
+recovered YAML changes, Signal commands/groups/attachments, anomaly detection,
+OTLP, production LED replacement and arbitrary composition remain deferred.
 
-`make first-release-software-check` checks the final source without live providers;
-`make first-release-bundle` requires both architectures' core packaging inputs.
-Neither constitutes a live pass. Unknown/skipped outcomes remain visible.
+`make first-release-software-check` requires actual passes from the isolated
+combined Telegram and Signal monitoring/backup CLI fixtures. It runs regular,
+vet and the bounded core race checks; it cannot establish live qualification.
+`make test-signal-native` separately checks the pinned SDK/FFI and native adapter.
+Native ARM64 loader behavior and real Signal delivery remain operator checks.
+A kit containing Signal must include its matching native artifact and metadata.
 
-Fresh Signal preview now uses the isolated Go/CGO
-[native libsignal transport](../design/signal-native.md). Its separate
-`make test-signal-native` build/test gate must pass for the selected artifact;
-FR-L12 additionally requires actual native ARM64 and provider observations.
-This change does not qualify Signal or replace the frozen Telegram candidate.
+Monitoring acceptance requires independent probe incidents, debounce/hysteresis,
+no recovery from unknown/stale evidence, immutable intent replay after lost replies,
+separate bounded sample history, no silent recreation of lost authority, source
+key restrictions, stable backup/gateway ownership through monitor policy updates,
+refusal of unsupported shared gateway changes before gateway/backup effects,
+and explicit observation/qualification/activation. Failed setup-only phone
+discovery can correct the unpublished recipient without repeating device linking;
+published recipient and account authority remain immutable. See the
+[implementation checkpoints](../plans/signal-monitoring.md) and
+[monitoring guide](../workers/monitoring.md).
+
+Monitoring regressions must include saturated frame and byte budgets across a
+stale gateway outage, preserved immutable event identities, paused-queue
+qualification without a healthy claim, message expiry independent of status
+freshness, physical history shrinking/cancellation and source retirement followed
+by inventory removal. Revocation replay must not affect a later key grant.
+Inspection must remain available during collection/delivery while rejecting
+damaged authority and concurrent writers. Runtime validation must not modify its
+input policy. The guide must resume monitoring for both monitoring-only and
+shared installations. Public uninstall retries must finish after service-file
+deletion and a failed manager reload, preserving completed source revocations.
+
+The [read-only web overview](../workers/web-overview.md) is part of the live-test
+workflow. It must preserve worker authority and receipt watermarks, project no
+private inputs or raw errors, separate component failures, and never turn missing,
+stale, future or disconnected evidence into a healthy display. HTTP reads a cache;
+there are no mutation/proxy/arbitrary-path endpoints, public listeners or remote
+source/provider operations. Desktop/mobile rendering and text-only record display
+are checked with synthetic data, separately from live observations.
+
+The [guided setup](../workers/setup.md) supports this worker set. Private linking
+and recipient setup stay outside ordinary output. An explicit relink pauses
+production, preserves old native state and requires fresh provider observations;
+an interrupted unknown link never silently starts another attempt. A completed
+local account probe proves identity, not provider connectivity or message visibility.
 
 ## Historical acceptance baseline
 

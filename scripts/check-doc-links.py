@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check repository-local Markdown links in README.md and docs/ (no network)."""
+"""Check local links in README.md, docs/ and the worker example index (no network)."""
 
 import re
 from pathlib import Path
@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCUMENTS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+DOCUMENTS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")), ROOT / "examples/workers/README.md"]
 
 
 def prose(path):

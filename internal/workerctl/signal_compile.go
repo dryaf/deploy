@@ -58,6 +58,10 @@ func CompileFreshSignalNotification(d config.DesiredWorkers, paths ResolvedPaths
 }
 
 func compileDirectSignalNotification(d config.DesiredWorkers, paths ResolvedPaths, home string, secrets map[string][]byte, resolved ResolvedSignalPaths) (install.RuntimeInput, error) {
+	return compileDirectSignalInput(d, paths, home, secrets, resolved, false)
+}
+
+func compileDirectSignalInput(d config.DesiredWorkers, paths ResolvedPaths, home string, secrets map[string][]byte, resolved ResolvedSignalPaths, selectors bool) (install.RuntimeInput, error) {
 	var zero install.RuntimeInput
 	n := d.Notification
 	value := func(field string) (string, error) {
@@ -76,7 +80,11 @@ func compileDirectSignalNotification(d config.DesiredWorkers, paths ResolvedPath
 	if err != nil {
 		return zero, err
 	}
-	if err := signalaccount.ValidateNativeRecipient(signalaccount.NativeVersion, recipient); err != nil {
+	err = signalaccount.ValidateNativeRecipient(signalaccount.NativeVersion, recipient)
+	if selectors {
+		err = signalaccount.ValidateRecipientSelector(recipient)
+	}
+	if err != nil {
 		return zero, err
 	}
 	profiles := map[string]provider.Profile{"signal": {Kind: "signal", Socket: resolved.Socket, Destination: relay.Destination(account, recipient)}}

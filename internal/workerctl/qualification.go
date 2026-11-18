@@ -120,6 +120,9 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 		prompt = TerminalPrompt{Input: os.Stdin, Output: c.Err}
 	}
 	r := ControlRequest{Version: 1, Worker: kind, Server: v.Server, Action: "qualify-begin", Facts: facts, Desired: *inv.Servers[v.Server].Desired, DesiredScope: p.DesiredScope, DesiredHash: p.DesiredHash}
+	if kind == "backup-worker" {
+		r.Desired = backupDesired(r.Desired)
+	}
 	if kind == "notification-worker" {
 		if signal, ok := r.Desired.Notification.Providers["signal"]; ok {
 			r.SignalSHA256 = signal.ExecutableSHA256
@@ -196,6 +199,9 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 		for _, check := range session.Checks {
 			if session.AcknowledgementPending || check.Result != "pending" {
 				continue
+			}
+			if _, err := fmt.Fprintln(c.Err, qualificationGuidance(check.ID)); err != nil {
+				return err
 			}
 			answer, err := prompt.Ask(ctx, check.Scope+" / "+check.ID+" (pending, passed, failed)", false)
 			if err != nil {

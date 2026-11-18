@@ -1,165 +1,173 @@
 # Getting started
 
-Deploy runs on your computer and connects to Linux hosts over SSH. Describe each
-host and its worker settings in `server.yaml`, then run a short command for that
-host. For application releases instead, follow the [application guide](applications.md).
+This guide sets up one Raspberry Pi with backup, monitoring and notification
+workers for two application servers. The Pi is named `pi`; `app1` and `app2` are
+ordinary inventory aliases. Replace the hostnames/users with yours.
+For application releases, use the [application guide](applications.md).
 
-This guide uses a Raspberry Pi named `manager` and a backup source named
-`vps-main`. Replace the example hostnames and users with your own.
+## 1. Use the matching kit
 
-## 1. Install the CLI
+Use the current [Pi/server kit](development/pi-server-handoff.md). Keep `deploy`,
+`deploy-linux-*` and `workers/` together. The launcher selects your architecture;
+Go/Rust builds are not needed on the Pi. Verify the archive and preload the exact
+ARM64 backup image as the Pi worker user, following that handoff.
 
-From this repository, with Go matching [`go.mod`](../go.mod) and Make installed:
+Put the kit directory on your operator computer's `PATH`, or use `./deploy`
+where commands below say `deploy`.
 
-```sh
-make install
-export PATH="$HOME/bin:$PATH"
-deploy --help
-```
+For development from source instead, `make install` installs the operator in
+`~/bin` using the Go version required by the repository. `make worker-bundle`
+produces a partial development bundle, not the matching offline Pi kit. Follow
+[artifact bundles](workers/README.md#local-artifact-bundles) when building your own.
 
-`make install` puts the CLI in `~/bin`. Add that directory to your shell's `PATH`
-permanently if it is not already there.
+## 2. Prepare hosts and application opt-ins
 
-## 2. Prepare hosts and artifacts
-
-The worker host needs trusted SSH access, Python 3, a non-root account with a
-working systemd user manager and lingering enabled. Backup workers also need
-rootless Podman/Quadlet and the tools described in
+On the Pi, use a non-root SSH account, usually `deploy`, with Python 3,
+rootless Podman/Quadlet, a working systemd user manager and lingering enabled.
+Prepare trusted SSH access and source tools as described in
 [host preparation](administration/backup-worker.md#prepare-artifacts-and-hosts).
-Default backup storage uses a directory on a local ext4 filesystem; an external
-disk is optional. See [paths and storage](workers/paths.md) for overrides.
+Home backup storage uses a qualified local ext4 filesystem; an external disk is
+optional. See [paths and storage](workers/paths.md) for overrides.
 
-Source applications must explicitly enable SQLite backups in `deploy.yaml`.
-See the [application example](../examples/backup-worker/deploy.yaml). Listing a
-source host does not opt all its databases into backups.
+Each application must opt its SQLite database into backup in its **existing**
+`deploy.yaml`. Merge the database settings into the correct environment:
 
-You also need a matching artifact catalog: worker executables and pinned images
-for the host architecture. From this repository:
-
-```sh
-make worker-bundle
+```yaml
+environments:
+  prod:
+    server: app1
+    database:
+      driver: sqlite
+      source: data/app.db
+      backup:
+        enabled: true
 ```
 
-This creates a **partial development bundle** in `dist/workers`. Backup image
-references and, for Signal, native Signal artifacts must be supplied separately.
-Follow [artifact bundles](workers/README.md#local-artifact-bundles) before applying
-the configuration. The strict core gate is `make first-release-bundle` with verified backup image
-references for both architectures. `make first-release-image-kit` also exports
-locally available images for explicit offline preloading. See the
-[first-release scope](plans/first-release.md). Building ARM64 executables does not
-qualify a Pi installation.
+Deploy that application change to publish its managed backup metadata. Repeat for
+selected applications on `app2`. This snippet is an addition to your application
+configuration; the [full application example](../examples/backup-worker/deploy.yaml)
+shows its surrounding structure. Selecting a source host does not opt all its
+files or databases into backup.
 
 ## 3. Write `server.yaml`
 
-Create this file in the directory where you will run Deploy:
+This is the complete minimal inventory for the guided Pi/server workflow:
 
 ```yaml
 version: 3
 servers:
-  manager:
+  pi:
     host: raspberrypi.local
     user: deploy
     notification_worker:
-      providers: [telegram]
+      providers: [signal]
     backup_worker:
-      sources: [vps-main]
-  vps-main:
-    host: vps.example.com
+      sources: [app1, app2]
+    monitor_worker: {}
+  app1:
+    host: app1.example.net
+    user: deploy
+  app2:
+    host: app2.example.net
     user: deploy
 ```
 
-`manager` is an ordinary SSH alias. Default worker directories are under the
-target user's home; override them in YAML when needed. Use
-`deploy --servers /path/server.yaml …` to select another inventory.
-Other starting points include the [Telegram](../examples/workers/telegram.yaml)
-and [backup-only](../examples/workers/backup-only.yaml) examples.
+Defaults provide hourly backups, UTC, derived freshness, home/XDG directories and
+no automatic pruning. Monitoring includes the Pi and its backup sources, with
+CPU/memory/disk thresholds and bounded history. Application HTTP/service/container
+checks are optional additions, not inferred from selecting a host.
 
-Preview without SSH or file changes:
+For Telegram, change `[signal]` to `[telegram]` before setup. Missing private
+provider inputs are requested by the wizard. The matching native Signal artifact
+is included in the Pi/server kit; an existing primary Signal account is required.
 
-```sh
-deploy --dry-run notification-worker manager
-deploy --dry-run backup-worker manager
-```
+Copy [monitoring.yaml](../examples/workers/monitoring.yaml), or use the
+[annotated Pi/server reference](../examples/workers/pi-server-reference.yaml) for
+explicit timing, history and optional probes. The [example index](../examples/workers/README.md)
+explains which files are minimal, advanced or previews.
 
-## 4. Set up the workers
-
-```sh
-deploy notification-worker manager
-deploy backup-worker manager
-```
-
-Setup prompts for missing provider details. Credential prompts accept an existing
-target path, `local:PATH` for a file on your computer, or `new` for hidden input.
-Secrets stay in private files; YAML receives file references. See
-[configuration and credentials](workers/README.md#configuration-and-credentials).
-
-Backup setup can prepare its declared local notification dependency, so either
-installation order works. Repeating unchanged configuration preserves identities
-and avoids restarting unchanged services. Installation stages verification;
-production delivery and scheduled backups are not yet active.
-
-## 5. Verify and activate
-
-Request a diagnostic message and check the actual result:
+Validate and preview without SSH, prompts or worker changes:
 
 ```sh
-deploy notification-worker test manager
-deploy notification-worker qualify manager
-deploy notification-worker manager
-deploy backup-worker manager
+deploy --servers server.yaml validate --server
+deploy --servers server.yaml workers setup pi --dry-run
 ```
 
-`qualify` records observations you supply; it does not perform tests for you.
-Follow the prompts for each required check and provide a real evidence file.
-Reapplying after the required observations allows delivery and connects shared
-backup reporting. Complete any remaining action shown by status before continuing.
-See [verification and activation](workers/README.md#verification-and-activation).
+## 4. Follow guided setup
 
-Request a manual backup:
+On your operator computer:
 
 ```sh
-deploy backup-worker run manager
-deploy backup-worker status manager
+deploy --servers server.yaml workers setup pi
 ```
 
-Wait for a successful completed backup and inspect its result. `start_requested`
-or `running_or_busy` does not mean a backup succeeded. Check status before retrying
-an uncertain request. Record the remaining checks, then enable the schedule:
+The [guide](workers/setup.md) walks through private inputs, a retention choice,
+prerequisite checks, staged services, an alert test, recorded qualification, a
+manual backup, backup schedule activation, monitoring observations and monitoring
+activation. Type `list`, `status`, `resume` or `done` to navigate. Sensitive actions
+require typing `send`, `backup`, `observe` or `activate` explicitly.
+
+Credential prompts default to hidden entry and also support private file inputs.
+YAML stores references, never secret values. Signal displays its linking QR in the
+private terminal flow and defaults the recipient to `self` (Note to Self).
+See [Signal setup](workers/signal.md) for phone/ACI recipients and reviewed relinking.
+
+Installation stages verification. Production delivery and schedules require
+actual observations and explicit admission; a started request is not a successful
+backup or confirmed delivery. Check status before retrying an uncertain operation.
+
+## 5. Keep the live observations
+
+The guide asks for checks you actually performed and a local evidence file; it
+records that file's checksum. Observe the intended message destination, inspect a
+completed manual backup and restore an actual application into isolation. Follow
+[the live checklist](development/first-release-live.md), including Pi reboot,
+storage/SSH/provider failure and recovery. Fixtures cannot supply those results.
+
+The individual commands remain available when returning to a step:
 
 ```sh
-deploy backup-worker qualify manager
-deploy backup-worker activate manager
+deploy workers status pi
+deploy notification-worker test pi
+deploy backup-worker run pi
+deploy monitor-worker status pi
+deploy monitor-worker history pi --since 24h
 ```
 
-## Everyday commands
+## 6. Open the web overview during testing
+
+On the Pi, as the worker user, with a copy of the same inventory:
+
+```sh
+./deploy --servers /path/to/server.yaml workers web pi
+```
+
+On your computer, keep an SSH tunnel open:
+
+```sh
+ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 deploy@raspberrypi.local
+```
+
+Open **http://127.0.0.1:8787**. The [read-only view](workers/web-overview.md) shows
+existing worker/server evidence, backup freshness and delivery receipts. It can
+be started before activation; missing or stale observations stay unknown. Stop
+it with Ctrl-C; the workers continue independently.
+
+## Everyday operation and help
 
 | Task | Command |
 | --- | --- |
-| Inspect notifications | `deploy notification-worker status manager` |
-| Inspect backups | `deploy backup-worker status manager` |
-| Preview changes against the installed state | `deploy backup-worker plan manager` |
-| Apply supported YAML changes | `deploy backup-worker manager` |
-| Continue an interrupted operation | `deploy backup-worker resume manager` |
+| Inspect all declared workers | `deploy workers status pi` |
+| Inspect prerequisites | `deploy workers check pi` |
+| Preview supported changes | `deploy monitor-worker plan pi` |
+| Continue an interrupted combined setup | `deploy workers setup pi`, then `resume` |
+| Find backup operations | `deploy help backup-worker` |
+| Find monitoring operations | `deploy help monitor-worker` |
+| Find notification/Signal operations | `deploy help notification-worker` |
+| Find local recovery/specialist forms | `deploy help advanced` |
 
-Notification workers have the same `plan` and `resume` forms. Keep the same
-configuration when resuming. For automation, use `--non-interactive`; required
-missing inputs are reported instead of prompted.
-
-Removing a YAML block does not uninstall a worker. Read the
-[supported lifecycle](workers/README.md#disabling-and-removing-workers) first.
-Shared removal and several migrations remain unfinished; see the [roadmap](roadmap.md).
-
-## Common results
-
-| Result or term | Meaning and next action |
-| --- | --- |
-| Missing catalog/artifact | Finish the bundle setup; check its architecture matches the host. |
-| `waiting_for_producers` / unbound | The notification service has no connected worker yet. Apply the declared backup worker. |
-| Qualification required | Perform the requested checks, record real observations, then reapply. |
-| Admission | Permission to enable delivery or commands after the required checks. |
-| `up_to_date` | Configuration matches the recorded installation. Check health and qualification separately. |
-| Interrupted or pending | Use `resume` with unchanged YAML and retain the existing state files. |
-| Recovery or drift review | Inspect the mismatch and use [administration](administration/README.md); do not initialize replacement state. |
-
-For optional features, continue with [Signal](workers/signal.md),
-[Pi LEDs](workers/leds.md) or [Telegram commands](workers/commands.md).
+Use `--servers PATH` to select your inventory. Resume with the same declaration;
+unsupported combined changes cannot be forced through ordinary apply. Removing a
+YAML block does not uninstall a worker. Follow the
+[worker lifecycle reference](workers/README.md#disabling-and-removing-workers)
+before changing activity, ownership or removal.

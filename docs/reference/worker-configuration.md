@@ -120,7 +120,11 @@ Logical account identity is separate from account selectors and private account
 database contents. Telegram admission uses exact recorded qualification on reapply;
 a short qualification wizard collects operator observations. Fresh Signal linking,
 private artifact transfer and supervised service setup are connected to the short
-command; owned native coordinator adoption is supported, while legacy account adoption and relinking remain unfinished. See the
+command. Private `recipient_input` accepts self, an international phone number or
+an approved ACI; target recipient files and runtime policy contain pinned ACIs.
+Owned native coordinator adoption and explicit same-account `relink` are
+supported. Legacy account takeover/import and general service replacement remain
+outside this workflow. See the
 [Signal guide](../workers/signal.md).
 
 ## Notification enrollment and commands
@@ -270,7 +274,7 @@ lifecycles; it is not a claim that parser support completes deployment.
 | Producer requiredness, routes, silence/evidence limits, quotas and context capabilities | Explicit local `backup-worker` policy works through notification-first bootstrap and real reservation/enrollment; the configured backup route must be allowed; no YAML-created producer IDs or epochs; verification gateways with unchanged LED policy support existing producer policy changes with unchanged identity; quota reductions must fit retained work, access-policy changes require a settled queue, and effective changes require qualification; effective production changes on unrecovered command-free gateways retain delivery ownership/reporting and pause for qualification; these existing-producer policies also work on unrecovered Telegram-only command gateways after disabling intake, retaining receiver restrictions, observations, queued commands/results/replies and LED state; effective changes need fresh qualification, equivalent explicit/derived declarations preserve runtime and qualification; recovery, Signal command and additional-identity variants remain pending |
 | Commands, worker aliases, conversations/threads, actors, permissions and subject scopes | Compiled from YAML and reserved identities/validated specialist descriptors; read mode excludes mutation descriptors and rejects mutation permissions |
 | Telegram/Signal provider profiles | Compiled from declared file/socket/conversation references and resolved provider/account facts; Telegram and fresh direct-alert Signal setup are connected to the short command; shared verification gateways support Telegram credential/destination changes, including unadmitted commands for the same bot, with retained private files and a settled queue; unrecovered command-free production gateways also support credential/destination changes with reporting retained and fresh qualification; changing a destination requires a settled queue; recovered and command-bearing variants remain pending |
-| Signal linking, data directory, executable and executable digest | Lifecycle inputs, not gateway runtime JSON; fresh linking, supervised setup and explicit resume of an intact stopped service are implemented; owned native coordinator adoption is implemented; legacy adoption/relinking/replacement remain pending |
+| Signal linking, data directory, executable and executable digest | Lifecycle inputs, not gateway runtime JSON; fresh linking, supervised setup and explicit resume of an intact stopped service are implemented; owned native coordinator adoption and explicit reviewed same-account relink are implemented; legacy adoption/import and general replacement remain pending |
 | LED bindings, selectors, styles, priorities, power opt-in and socket | Initial custom local backup mappings follow real enrollment through a separate resumable transition, including completed output-disable/re-enable history; existing-daemon power output requires explicit opt-in and device inspection. Aggregate setup and unbound toggles are supported; managed ACT and explicitly opted-in PWR setup/removal stages reviewed administrator operations (`daemon.device` selects an observed device). Verification mapping changes can alternate with completed shared policy updates; qualified production output toggles preserve incidents and reporting; production mapping changes, installed power selection changes, recovered installations and daemon replacement remain pending |
 | Config/state/data/runtime/installation/unit paths and exclusions | Target resolution; notification bootstrap installs to the selected paths and passes exclusions to managed service rendering; initial backup overrides use versioned layout pins and manager search-path preflight; adoption and relocation remain pending |
 | Helper/catalog, container images, provider and daemon artifacts | Local catalog resolution/digest checks; lifecycle adapters select generated runtime inputs; release publishing is separate |
@@ -286,6 +290,12 @@ Compiler tests cover named producer limits, alias-to-identity permissions, sorte
 scopes/selectors, conversation/thread binding, explicit power-LED policy and
 repeatable raw-to-resolved route compilation. Those tests are software evidence;
 they do not qualify external provider accounts or Raspberry Pi hardware.
+
+The generated field inventory describes YAML field changes. The explicit
+`notification-worker relink SERVER` command is a separate reviewed operation on
+the same owned native account and service; it does not change data/executable/
+socket fields or import a legacy Signal account. Historical takeover/relink
+limits in those rows refer to that excluded migration family.
 
 ## Complete public field inventory
 
@@ -347,6 +357,61 @@ Checked against the version-3 YAML types. `*` names a mapping entry and `[]` a s
 | `backup_worker.timeouts.transfer` | WorkerInstallation.Policy.Timeouts | `backup_update` | Validated setup and journaled update |
 | `backup_worker.timeouts.verify` | WorkerInstallation.Policy.Timeouts | `backup_update` | Validated setup and journaled update |
 | `backup_worker.timezone` | WorkerInstallation.Policy | `backup_update` | Standalone and unchanged-gateway shared updates, including after completed production notification policy changes, retain the original reporting handoff and stage capture; change derived freshness separately before changing schedule |
+| `monitor_worker.artifacts.catalog` | matching architecture helper selection | `monitor_update` | Static monitor/source helpers; no monitoring container or provider credentials |
+| `monitor_worker.artifacts.helper` | matching architecture helper selection | `monitor_update` | Static monitor/source helpers; no monitoring container or provider credentials |
+| `monitor_worker.artifacts.helper_sha256` | matching architecture helper selection | `monitor_update` | Static monitor/source helpers; no monitoring container or provider credentials |
+| `monitor_worker.artifacts.image` | matching architecture helper selection | `monitor_update` | Static monitor/source helpers; no monitoring container or provider credentials |
+| `monitor_worker.artifacts.relay_image` | matching architecture helper selection | `monitor_update` | Static monitor/source helpers; no monitoring container or provider credentials |
+| `monitor_worker.concurrency` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.enabled` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.failure_count` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.heartbeat_url_file` | monitor.Runtime.Policy.HeartbeatURLFile | `monitor_update` | Private independent HTTPS success heartbeat after a completed active cycle |
+| `monitor_worker.history.max_database_bytes` | separate bounded sample database | `monitor_update` | Age/count/page/free-space limits; history pressure never removes incident or outbox state |
+| `monitor_worker.history.max_samples` | separate bounded sample database | `monitor_update` | Age/count/page/free-space limits; history pressure never removes incident or outbox state |
+| `monitor_worker.history.min_free_bytes` | separate bounded sample database | `monitor_update` | Age/count/page/free-space limits; history pressure never removes incident or outbox state |
+| `monitor_worker.history.retention` | separate bounded sample database | `monitor_update` | Age/count/page/free-space limits; history pressure never removes incident or outbox state |
+| `monitor_worker.host_thresholds.*.above` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.below` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.breach_count` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.recover_above` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.recover_below` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.recovery_count` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.host_thresholds.*.severity` | monitor host threshold decisions | `monitor_update` | Default CPU, memory and root-filesystem thresholds with fresh counter baselines |
+| `monitor_worker.interval` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.local` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.notifications.enabled` | monitor.Runtime.Gateway and real producer reservation | `monitor_update` | Same-host gateway enrollment alongside backup; messenger credentials remain with gateway |
+| `monitor_worker.notifications.route` | monitor.Runtime.Gateway and real producer reservation | `monitor_update` | Same-host gateway enrollment alongside backup; messenger credentials remain with gateway |
+| `monitor_worker.notifications.worker` | monitor.Runtime.Gateway and real producer reservation | `monitor_update` | Same-host gateway enrollment alongside backup; messenger credentials remain with gateway |
+| `monitor_worker.paths.config` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.data` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.denied_paths` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.installation` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.runtime` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.state` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.paths.unit_directory` | monitor target paths and owned service | `monitor_update` | Initial home/XDG paths; retained ownership checked before lifecycle operations |
+| `monitor_worker.probes.*.container` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.headers_file` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.headers_input` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.kind` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.method` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.path` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.server` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.status_max` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.status_min` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.thresholds.*.above` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.below` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.breach_count` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.recover_above` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.recover_below` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.recovery_count` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.thresholds.*.severity` | monitor subject threshold decisions | `monitor_update` | Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault |
+| `monitor_worker.probes.*.unit` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.probes.*.url` | monitor.Runtime.Policy.Probes and source-owned AgentPolicy | `monitor_update` | HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands |
+| `monitor_worker.recovery_count` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.repeat_after` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.stale_after` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.targets` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
+| `monitor_worker.timeout` | monitor.Runtime.Policy and independently reserved producer | `monitor_update` | Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation |
 | `notification_worker.artifacts.catalog` | artifact resolver and managed executable pins | `artifact_update` | Initial setup and unbound compatible helper update; bound/shared upgrade pending |
 | `notification_worker.artifacts.helper` | artifact resolver and managed executable pins | `artifact_update` | Initial setup and unbound compatible helper update; bound/shared upgrade pending |
 | `notification_worker.artifacts.helper_sha256` | artifact resolver and managed executable pins | `artifact_update` | Initial setup and unbound compatible helper update; bound/shared upgrade pending |
@@ -416,7 +481,7 @@ Checked against the version-3 YAML types. `*` names a mapping entry and `[]` a s
 | `notification_worker.status_leds.power_led` | worker.LEDBinding.AllowPower and host selection | `led_transition` | Initial managed provisioning with explicit opt-in and discovered PWR device; changing an installed daemon requires migration |
 | `notification_worker.status_leds.socket` | managed runtime LED endpoint | `led_transition` | Managed or explicitly existing daemon; later endpoint migration pending |
 
-The following runtime leaves are checked against the backup installation and notification runtime types. YAML-owned entries identify their input; generated entries explain why they are not independent YAML settings. Provider account databases, queues, ownership receipts and recovery history remain runtime stores outside these configuration documents.
+The following runtime leaves are checked against the backup installation, notification and monitoring runtime types. YAML-owned entries identify their input; generated entries explain why they are not independent YAML settings. Provider account databases, queues, ownership receipts and recovery history remain runtime stores outside these configuration documents.
 
 | Runtime field | Authority and derivation |
 | --- | --- |
@@ -483,6 +548,76 @@ The following runtime leaves are checked against the backup installation and not
 | `backup.sources[].source_id` | Generated restricted source key/host trust files and enrolled source identity; operator SSH credentials are separate |
 | `backup.sources[].user` | YAML backup_worker.sources and the referenced inventory server endpoints |
 | `backup.worker_id` | Generated schema, reserved worker/archive identities and canonical policy digest; immutable ownership facts |
+| `monitor.gateway.identity.recovery` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.gateway.identity.worker` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.gateway.manifest_hash` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.gateway.root` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.gateway.route` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.gateway.socket` | Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer |
+| `monitor.header_hashes.*` | Exact hashes of private immutable HTTP header inputs; never included in history |
+| `monitor.helper_sha256` | Generated runtime version and verified executable digest |
+| `monitor.policy.artifacts.catalog` | YAML monitor_worker.artifacts.catalog; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.artifacts.helper` | YAML monitor_worker.artifacts.helper; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.artifacts.helper_sha256` | YAML monitor_worker.artifacts.helper_sha256; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.artifacts.image` | YAML monitor_worker.artifacts.image; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.artifacts.relay_image` | YAML monitor_worker.artifacts.relay_image; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.concurrency` | YAML monitor_worker.concurrency; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.enabled` | YAML monitor_worker.enabled; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.failure_count` | YAML monitor_worker.failure_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.heartbeat_url_file` | YAML monitor_worker.heartbeat_url_file; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.history.max_database_bytes` | YAML monitor_worker.history.max_database_bytes; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.history.max_samples` | YAML monitor_worker.history.max_samples; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.history.min_free_bytes` | YAML monitor_worker.history.min_free_bytes; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.history.retention` | YAML monitor_worker.history.retention; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.above` | YAML monitor_worker.host_thresholds.*.above; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.below` | YAML monitor_worker.host_thresholds.*.below; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.breach_count` | YAML monitor_worker.host_thresholds.*.breach_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.recover_above` | YAML monitor_worker.host_thresholds.*.recover_above; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.recover_below` | YAML monitor_worker.host_thresholds.*.recover_below; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.recovery_count` | YAML monitor_worker.host_thresholds.*.recovery_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.host_thresholds.*.severity` | YAML monitor_worker.host_thresholds.*.severity; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.interval` | YAML monitor_worker.interval; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.local` | YAML monitor_worker.local; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.notifications.enabled` | YAML monitor_worker.notifications.enabled; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.notifications.route` | YAML monitor_worker.notifications.route; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.notifications.worker` | YAML monitor_worker.notifications.worker; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.config` | YAML monitor_worker.paths.config; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.data` | YAML monitor_worker.paths.data; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.denied_paths` | YAML monitor_worker.paths.denied_paths; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.installation` | YAML monitor_worker.paths.installation; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.runtime` | YAML monitor_worker.paths.runtime; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.state` | YAML monitor_worker.paths.state; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.paths.unit_directory` | YAML monitor_worker.paths.unit_directory; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.container` | YAML monitor_worker.probes.*.container; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.headers_file` | YAML monitor_worker.probes.*.headers_file; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.headers_input` | YAML monitor_worker.probes.*.headers_input; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.kind` | YAML monitor_worker.probes.*.kind; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.method` | YAML monitor_worker.probes.*.method; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.path` | YAML monitor_worker.probes.*.path; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.server` | YAML monitor_worker.probes.*.server; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.status_max` | YAML monitor_worker.probes.*.status_max; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.status_min` | YAML monitor_worker.probes.*.status_min; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.above` | YAML monitor_worker.probes.*.thresholds.*.above; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.below` | YAML monitor_worker.probes.*.thresholds.*.below; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.breach_count` | YAML monitor_worker.probes.*.thresholds.*.breach_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.recover_above` | YAML monitor_worker.probes.*.thresholds.*.recover_above; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.recover_below` | YAML monitor_worker.probes.*.thresholds.*.recover_below; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.recovery_count` | YAML monitor_worker.probes.*.thresholds.*.recovery_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.thresholds.*.severity` | YAML monitor_worker.probes.*.thresholds.*.severity; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.unit` | YAML monitor_worker.probes.*.unit; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.probes.*.url` | YAML monitor_worker.probes.*.url; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.recovery_count` | YAML monitor_worker.recovery_count; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.repeat_after` | YAML monitor_worker.repeat_after; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.stale_after` | YAML monitor_worker.stale_after; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.targets` | YAML monitor_worker.targets; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.policy.timeout` | YAML monitor_worker.timeout; normalized and target-resolved, with provider credentials owned by the gateway |
+| `monitor.remotes.*.host` | Referenced inventory endpoint; strict SSH host-key verification |
+| `monitor.remotes.*.key_file` | Generated separate forced-command key, pinned host trust and exact source observation policy |
+| `monitor.remotes.*.known_hosts_file` | Generated separate forced-command key, pinned host trust and exact source observation policy |
+| `monitor.remotes.*.policy_hash` | Generated separate forced-command key, pinned host trust and exact source observation policy |
+| `monitor.remotes.*.port` | Referenced inventory endpoint; strict SSH host-key verification |
+| `monitor.remotes.*.user` | Referenced inventory endpoint; strict SSH host-key verification |
+| `monitor.version` | Generated runtime version and verified executable digest |
 | `notification.bootstrap` | Generated runtime version and verification-only empty enrollment state; bootstrap never invents a producer |
 | `notification.interactive_signal.account` | YAML Signal logical account and declared or service-derived endpoint |
 | `notification.interactive_signal.inbox_identity.recovery` | Generated canonical Signal inbox identity; adoption/recovery preserves its durable authority |

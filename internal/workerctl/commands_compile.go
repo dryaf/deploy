@@ -5,6 +5,7 @@ import (
 
 	"github.com/dryaf/deploy/internal/backup"
 	"github.com/dryaf/deploy/internal/config"
+	"github.com/dryaf/deploy/internal/monitor"
 	"github.com/dryaf/deploy/internal/notification/install"
 	"github.com/dryaf/deploy/internal/notification/interaction"
 	"github.com/dryaf/deploy/internal/notification/protocol"
@@ -62,7 +63,21 @@ func unboundCommandDeclaration(d config.DesiredWorkers) config.DesiredWorkers {
 }
 
 func compileReservedNotification(d config.DesiredWorkers, f TargetFacts, paths ResolvedPaths, input install.RuntimeInput, reservation backup.ProducerReservation) (CompiledNotification, error) {
-	b := NotificationBindings{Providers: input.Providers, LEDSocket: input.LEDSocket, LEDEndpoint: input.LEDEndpoint, Producers: map[string]ProducerBinding{"backup-worker": {Producer: reservation.Producer, Generation: reservation.Generation}}}
+	b := NotificationBindings{Providers: input.Providers, LEDSocket: input.LEDSocket, LEDEndpoint: input.LEDEndpoint, Producers: map[string]ProducerBinding{}}
+	if reservation.Producer.Valid() {
+		b.Producers["backup-worker"] = ProducerBinding{Producer: reservation.Producer, Generation: reservation.Generation}
+	}
+	if m := d.Monitor; m != nil && config.WorkerEnabled(m.Enabled) && config.WorkerEnabled(m.Notifications.Enabled) && m.Notifications.Worker != "" {
+		mp, err := ResolvePaths("monitor-worker", m.Paths, f)
+		if err != nil {
+			return CompiledNotification{}, err
+		}
+		reserved, err := monitor.ReadReservation(mp.State)
+		if err != nil {
+			return CompiledNotification{}, fmt.Errorf("real monitor reservation required: %w", err)
+		}
+		b.Producers["monitor-worker"] = ProducerBinding{Producer: reserved.Producer, Generation: reserved.Generation}
+	}
 	if d.Notification.Commands.Enabled {
 		if err := initialBackupCommandSupport(d); err != nil {
 			return CompiledNotification{}, err

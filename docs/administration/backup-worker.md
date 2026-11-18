@@ -26,7 +26,12 @@ native builder or configured emulation for each architecture. The script never
 pushes images. Run the repository release gates and the live qualifications before
 explicitly publishing your own manifest and using its resulting digest.
 
-Signal uses `packaging/backup-worker/Signal.Containerfile`, with a separately
+The following Signal container instructions describe the legacy specialist
+backend. Fresh version-3 setup uses the separate host
+[native libsignal transport](../design/signal-native.md) and the
+[guided worker setup](../workers/setup.md).
+
+Legacy Signal uses `packaging/backup-worker/Signal.Containerfile`, with a separately
 qualified `SIGNAL_CLI_IMAGE` digest that supplies signal-cli, its JVM/native
 libraries, and certificates on the selected architecture. Build with `TARGETARCH`
 and the same helper artifacts. The [signal-cli manual](https://github.com/AsamK/signal-cli/blob/master/man/signal-cli.1.adoc)

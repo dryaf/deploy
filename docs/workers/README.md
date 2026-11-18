@@ -1,17 +1,21 @@
 # Worker setup and configuration
 
-The first release focuses on backups and Telegram alerts with one shared gateway
-and backup on the same host/UID. Commands, Signal and fixed LEDs are optional
-previews; recovered policy updates and combined migration families are deferred. See the
+The supported Pi/server workflow combines backups, server monitoring and one
+shared local gateway under the same UID, with Telegram or native Signal alerts.
+Telegram commands and fixed LEDs retain their narrower preview scope; recovered
+policy updates and general composition remain deferred. See the
 [first-release scope](../plans/first-release.md).
 
-For a first installation, follow [getting started](../getting-started.md).
+For a first installation, follow [getting started](../getting-started.md) and run
+`deploy workers setup SERVER`. The [guided setup](setup.md) combines the existing
+commands into a step-by-step flow, with one read-only prerequisite report and
+plain input/qualification prompts. Defaults and admission rules stay explicit.
 This guide is a reference for short commands, configuration changes and lifecycle
 behavior. Example files remain in [examples/workers](../../examples/workers);
 repository build commands run from the repository root.
 
 Version-3 YAML supports fresh Telegram and direct-alert Signal setup, standalone
-backups, and a backup worker sharing its local notification worker. Setup starts
+backups, and backup/monitoring sharing their local notification worker. Setup starts
 in verification mode: production delivery, command access and backup schedules
 require their separate checks and activation. Reapplying unchanged settings
 preserves identities and avoids restarting unchanged services.
@@ -21,10 +25,16 @@ and the supported transitions below. Existing version-2 inventories and advanced
 commands retain their behavior. For an existing installation, review
 [import and adoption](import.md) before changing ownership.
 
-Optional features have their own guides: [Signal](signal.md), [LEDs](leds.md),
-[Telegram commands](commands.md), and [paths](paths.md).
+Worker guides: [server monitoring](monitoring.md), [Signal](signal.md), [LEDs](leds.md),
+[Telegram commands](commands.md), [web overview](web-overview.md), and [paths](paths.md).
 
 ## Choose a configuration
+
+For the Pi/server workflow, start with the minimal
+[monitoring inventory](../../examples/workers/monitoring.yaml) or its
+[annotated reference](../../examples/workers/pi-server-reference.yaml). Both use
+`pi`, `app1` and `app2`; the [example index](../../examples/workers/README.md)
+explains the narrower and preview profiles below.
 
 Start with [standalone backup](../../examples/workers/backup-only.yaml), [Telegram](../../examples/workers/telegram.yaml), [fresh Signal](../../examples/workers/signal.yaml), [Signal with LEDs](../../examples/workers/signal-leds.yaml), or the
 [customized example](../../examples/workers/customized.yaml). Save the chosen inventory as `server.yaml`,
@@ -50,6 +60,10 @@ in the selected inventory. Use `notification-worker` or `backup-worker` as shown
 
 | Task | Command | Notes |
 | --- | --- | --- |
+| Guided first setup | `deploy workers setup manager` | One step at a time; explicit send, backup and activation |
+| Check prerequisites | `deploy workers check manager` | Read-only worker/source report; nonzero exit for missing items |
+| Inspect declared workers | `deploy workers status manager` | Uses each worker's existing canonical status |
+| Configure declared workers | `deploy workers configure manager` | Private missing inputs and explicit retention choice |
 | Apply settings | `deploy notification-worker manager` / `deploy backup-worker manager` | Prompts for missing inputs; supported changes only |
 | Resume | `deploy notification-worker resume manager` / `deploy backup-worker resume manager` | Continue the same operation with unchanged YAML |
 | Inspect | `deploy notification-worker status manager` / `deploy backup-worker status manager` | Read installed state and remaining actions |
@@ -57,6 +71,8 @@ in the selected inventory. Use `notification-worker` or `backup-worker` as shown
 | Fill missing inputs | `deploy notification-worker configure manager` / `deploy backup-worker configure manager` | Update YAML and private credential references |
 | Test a provider | `deploy notification-worker test manager` | Explicit send; optionally select `--provider signal` or `--provider telegram` |
 | Record observations | `deploy notification-worker qualify manager` / `deploy backup-worker qualify manager` | Record real evidence; does not perform tests |
+| Monitor servers | `deploy monitor-worker apply manager` | [Observations, history, updates and explicit activation](monitoring.md) |
+| Repair a Signal session | `deploy notification-worker relink manager` | [Private review/relink and fresh qualification](signal.md#replace-a-broken-linked-device-session) |
 | Request a backup | `deploy backup-worker run manager` | Check completion before activation |
 | Enable the backup schedule | `deploy backup-worker activate manager` | Requires current qualification and a successful manual backup |
 | Review an existing installation | `deploy notification-worker import manager` / `deploy backup-worker import manager` | Print a YAML candidate without taking ownership |

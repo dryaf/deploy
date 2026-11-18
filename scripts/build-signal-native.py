@@ -54,6 +54,8 @@ def main():
     native = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     parser.add_argument("--arch", choices=("amd64", "arm64"), default=native)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "dist/signal-native",
+                        help="artifact root; use a separate directory to preserve frozen candidates")
     parser.add_argument("--test", action="store_true", help="run offline SDK and adapter tests (native architecture only)")
     parser.add_argument("--race", action="store_true", help="instrument offline Go tests; requires --test")
     args = parser.parse_args()
@@ -88,6 +90,9 @@ def main():
             overlay = ROOT / "packaging/signal-native/adapter"
             command = sdk / "cmd/deploy-signal-native"
             shutil.copytree(overlay, command)
+            sdk_overlay = ROOT / "packaging/signal-native/sdk-overlay"
+            for item in sorted(sdk_overlay.glob("*.go")):
+                shutil.copyfile(item, sdk / "pkg/signal" / ("deploy_" + item.name))
             libdir = sdk / "internal/libsignal/lib"
             libdir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(library, libdir / "libsignal_ffi.a")
@@ -125,11 +130,12 @@ def main():
                 reported = subprocess.check_output([str(built), "--config", str(work / "absent-account"), "--version"], text=True, env=env).strip()
                 if reported != "deploy-signal-native " + core_version.group(1):
                     raise RuntimeError("real executable rejected the relay's version probe")
-            target = ROOT / "dist/signal-native" / ("linux-" + args.arch)
+            target = args.output_dir.resolve() / ("linux-" + args.arch)
             target.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(sdk / "LICENSE", target / "LICENSE.signal-go")
             manifest = dict(lock, architecture=args.arch, executable_sha256=digest(built),
                             overlay={p.name: digest(p) for p in sorted(overlay.glob("*.go"))},
+                            sdk_overlay={p.name: digest(p) for p in sorted(sdk_overlay.glob("*.go"))},
                             ffi_self_test_passed=args.arch == native, offline_sdk_tests_run=args.test,
                             go_race_tests_run=args.race,
                             required_glibc=libc[-1] if libc else None,

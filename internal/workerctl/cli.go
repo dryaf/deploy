@@ -193,6 +193,12 @@ func (c CLI) Run(ctx context.Context, kind string, args []string, defaults Optio
 }
 
 func (c CLI) run(ctx context.Context, kind string, args []string, defaults Options) error {
+	if kind == "notification-worker" && len(args) > 0 && (args[0] == "relink" || args[0] == "relink-resume") {
+		return c.runSignalRelink(ctx, args, defaults)
+	}
+	if kind == "monitor-worker" {
+		return c.runMonitor(ctx, args, defaults)
+	}
 	v, err := Parse(args, defaults)
 	if err != nil {
 		return err
@@ -314,6 +320,7 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 				r.Desired.Notification = nil
 			}
 			if kind == "backup-worker" {
+				r.Desired = backupDesired(r.Desired)
 				var e error
 				r.SourceTargets, e = declaredSourceTargets(inv, r.Desired)
 				if e != nil {

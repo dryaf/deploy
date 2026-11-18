@@ -25,6 +25,17 @@ def digest(path):
     return h.hexdigest()
 
 
+def verify_artifact(directory, artifact, name, limit):
+    path = Path(artifact['file'])
+    if path.name != str(path) or not re.fullmatch(r'[a-f0-9]{64}', artifact['sha256']):
+        raise ValueError(name + ' must be a digest-pinned bundle-local file')
+    file = directory / path
+    if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= limit:
+        raise ValueError('bundle ' + name + ' must be a bounded regular file')
+    if digest(file) != artifact['sha256']:
+        raise ValueError('bundle ' + name + ' changed')
+
+
 def read_json(path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
         raise ValueError('metadata must be a bounded regular file')
@@ -145,18 +156,15 @@ def package(directory, verify_only=False):
     catalog = read_json(directory / 'catalog.json')
     if catalog.get('version') != 1 or set(catalog.get('linux', {})) != {'amd64', 'arm64'}:
         raise ValueError('core kit requires a version-1 catalog for amd64 and arm64')
-    # Verify the entire catalog and all helpers before exporting any image.
+    # Verify all declared executables/archives before exporting any image.
     for arch, entry in catalog['linux'].items():
         image = entry.get('backup_image', '')
         if not re.fullmatch(r'[^\s@]+@sha256:[a-f0-9]{64}', image):
             raise ValueError('core kit requires pinned backup images')
-        helper = entry['helper']
-        path = Path(helper['file'])
-        if path.name != str(path) or not re.fullmatch(r'[a-f0-9]{64}', helper['sha256']):
-            raise ValueError('helper must be a digest-pinned bundle-local file')
-        file = directory / path
-        if file.is_symlink() or digest(file) != helper['sha256']:
-            raise ValueError('bundle helper changed')
+        verify_artifact(directory, entry['helper'], 'helper', 128 << 20)
+        for name, limit in (('signal', 512 << 20), ('leds', 8 << 20)):
+            if name in entry:
+                verify_artifact(directory, entry[name], name, limit)
     result = {'version': 1, 'catalog_sha256': digest(directory / 'catalog.json'), 'images': {}}
     existing = read_json(directory / 'images.json') if verify_only else None
     if existing and (existing.get('version') != 1 or existing.get('catalog_sha256') != result['catalog_sha256'] or set(existing.get('images', {})) != {'amd64', 'arm64'}):

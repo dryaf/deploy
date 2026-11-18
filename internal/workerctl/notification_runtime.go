@@ -104,6 +104,14 @@ func CompileNotification(d config.DesiredWorkers, f TargetFacts, paths ResolvedP
 			policies["backup-worker"] = config.ProducerDeclaration{Routes: []string{backup.Notifications.Route}, MaxSilenceSeconds: 120, MaxEvidenceSeconds: int(freshness / time.Second), MaxMessages: min(1000, n.Limits.MaxMessages), PolicyHealth: true}
 		}
 	}
+	if monitor := d.Monitor; monitor != nil && config.WorkerEnabled(monitor.Enabled) && config.WorkerEnabled(monitor.Notifications.Enabled) && monitor.Notifications.Worker != "" {
+		if _, ok := policies["monitor-worker"]; !ok {
+			interval, _ := time.ParseDuration(monitor.Interval)
+			stale, _ := time.ParseDuration(monitor.StaleAfter)
+			seconds := func(d time.Duration) int { return int((d + time.Second - 1) / time.Second) }
+			policies["monitor-worker"] = config.ProducerDeclaration{Routes: []string{monitor.Notifications.Route}, MaxSilenceSeconds: min(86400, max(10, seconds(interval*3))), MaxEvidenceSeconds: seconds(stale), MaxMessages: min(1000, n.Limits.MaxMessages), PolicyHealth: true}
+		}
+	}
 	// A reserved producer may be absent during notification-first bootstrap. It
 	// stays unbound only when NONE is reserved; a partial producer set is an error.
 	if len(b.Producers) == 0 {

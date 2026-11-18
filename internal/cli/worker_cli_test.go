@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,28 @@ func TestDeclarativeWorkerCLIActualArguments(t *testing.T) {
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", binary, "../../cmd/deploy")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
+	}
+	for _, args := range [][]string{{"--help"}, {"help"}, {"help", "workers"}, {"workers", "--help"}, {"workers"}, {"help", "backup-worker"}, {"help", "monitor-worker"}, {"help", "notification-worker"}, {"backup-worker", "--help"}, {"monitor-worker", "--help"}, {"notification-worker", "--help"}} {
+		command := exec.Command(binary, args...)
+		command.Env = append(os.Environ(), "PATH="+dir)
+		output, err := command.CombinedOutput()
+		if err != nil || !strings.Contains(string(output), "workers setup") {
+			t.Fatal("help must expose guided setup without an inventory or SSH", args, string(output), err)
+		}
+	}
+	for _, args := range [][]string{{"workers", "web", "--help"}, {"help", "advanced"}} {
+		command := exec.Command(binary, args...)
+		command.Env = append(os.Environ(), "PATH="+dir)
+		output, err := command.CombinedOutput()
+		if err != nil || len(output) == 0 {
+			t.Fatal("specialist/web help must be offline and succeed", args, string(output), err)
+		}
+	}
+	helpCommand := exec.Command(binary, "--help")
+	helpCommand.Env = append(os.Environ(), "PATH="+dir)
+	help, err := helpCommand.CombinedOutput()
+	if err != nil || !strings.Contains(string(help), "Start with your Pi workers:") || !strings.Contains(string(help), "Applications:") || !strings.Contains(string(help), "help advanced") || strings.Contains(string(help), "recovery-publication-prepare") {
+		t.Fatal("root help must group tasks and defer specialist detail", string(help), err)
 	}
 	file := filepath.Join(dir, "server.yaml")
 	body := `version: 3
@@ -62,6 +85,72 @@ servers:
 		}
 		if err = json.Unmarshal(out, &result); err != nil || result.Version != 1 || result.State != "needs_input" || len(result.Missing) != 2 {
 			t.Fatal(string(out), err)
+		}
+	}
+	for _, op := range []string{"setup", "check", "configure", "status"} {
+		command := exec.Command(binary, "workers", op, "manager", "--dry-run", "--servers", file, "--json")
+		command.Env = append(os.Environ(), "PATH="+dir)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatal("workers dry-run", op, err)
+		}
+		var result struct {
+			Version int
+			Plans   []struct{ Worker, Operation string }
+		}
+		if err := json.Unmarshal(output, &result); err != nil || result.Version != 1 || len(result.Plans) != 2 {
+			t.Fatal("workers must produce one offline result", string(output), err)
+		}
+		for _, plan := range result.Plans {
+			if plan.Operation != op {
+				t.Fatal("wrong worker guide operation", plan)
+			}
+		}
+	}
+	for _, op := range []string{"setup", "configure"} {
+		command := exec.Command(binary, "workers", op, "manager", "--non-interactive", "--servers", file, "--json")
+		command.Env = append(os.Environ(), "PATH="+dir)
+		output, err := command.Output()
+		if err == nil {
+			t.Fatal("unattended guide accepted", op)
+		}
+		var result struct {
+			Version     int
+			State, Code string
+		}
+		if decodeErr := json.Unmarshal(output, &result); decodeErr != nil || result.Version != 1 || result.State != "needs_action" {
+			t.Fatal("guide error must be one structured result without SSH", string(output), decodeErr)
+		}
+	}
+	if runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") {
+		kit := filepath.Join(dir, "kit")
+		if err := os.Mkdir(kit, 0700); err != nil {
+			t.Fatal(err)
+		}
+		launcher, err := os.ReadFile("../../packaging/worker-cli/deploy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(kit, "deploy"), launcher, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(binary, filepath.Join(kit, "deploy-linux-"+runtime.GOARCH)); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dir, "deploy-link")
+		if err := os.Symlink(filepath.Join(kit, "deploy"), link); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range []string{filepath.Join(kit, "deploy"), link} {
+			command := exec.Command(entry, "workers", "setup", "manager", "--servers", file, "--dry-run", "--json")
+			output, err := command.Output()
+			var result struct {
+				Version int
+				Plans   []json.RawMessage
+			}
+			if err != nil || json.Unmarshal(output, &result) != nil || result.Version != 1 || len(result.Plans) != 2 {
+				t.Fatal("kit launcher did not forward exact arguments through the target binary", string(output), err)
+			}
 		}
 	}
 	for _, op := range []string{"qualify", "activate", "run"} {

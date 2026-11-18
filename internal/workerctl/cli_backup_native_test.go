@@ -199,7 +199,7 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	if err = os.Chmod(filepath.Join(dir, "deploy"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if commandSuite == "delivery-signal" {
+	if commandSuite == "delivery-signal" || commandSuite == "monitor-signal" {
 		source := filepath.Join(dir, "signal-fixture.go")
 		if err = os.WriteFile(source, []byte(signalProviderCLIFixture), 0600); err != nil {
 			t.Fatal(err)
@@ -223,12 +223,19 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 		}
 		write(name+".passwd", fmt.Sprintf("root:x:0:0:root:/root:/bin/sh\n%s:x:%d:%d:fixture:/tmp/wux/%s:/bin/sh\n", name, os.Getuid(), os.Getgid(), name), 0600)
 	}
-	write("ssh", backupCLISSH, 0700)
+	sshFixture := backupCLISSH
+	if strings.HasPrefix(commandSuite, "monitor") {
+		sshFixture = monitorOperatingCLISSH(sshFixture)
+	}
+	write("ssh", sshFixture, 0700)
 	write("loginctl", "#!/bin/sh\nprintf 'yes\\n'\n", 0700)
 	write("podman", backupCLIPodman, 0700)
 	bus := backupCLIBus
-	if commandSuite == "delivery-signal" {
+	if commandSuite == "delivery-signal" || commandSuite == "monitor-signal" {
 		bus = strings.Replace(bus, "state=json.loads(pathlib.Path('/tmp/wux/manager/manager.json').read_text())", "state=json.loads(pathlib.Path('/tmp/wux/manager/'+('signal-manager.json' if any('deploy_2dnotification_2dsignal' in a for a in sys.argv) else 'manager.json')).read_text())", 1)
+	}
+	if strings.HasPrefix(commandSuite, "monitor") {
+		bus = monitorOperatingCLIBus(bus)
 	}
 	write("busctl", bus, 0700)
 	write("generator", "#!/bin/sh\nfor f in \"$QUADLET_UNIT_DIRS\"/*.container; do n=${f##*/}; n=${n%.container}; printf '%s\\n' \"---$n.service---\"; done\n", 0700)
@@ -236,8 +243,11 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	manager = strings.Replace(manager, "root/'config/systemd/user/", "root/'.config/systemd/user/", 1)
 	manager = strings.Replace(manager, "if action=='show-environment': sys.exit(0)", backupCLIManager, 1)
 	manager = strings.Replace(manager, "state.update(LoadState='loaded',FragmentPath=str(unit),Names=unit.name)", "state.update(LoadState='loaded',FragmentPath=str(unit),Names=unit.name,LoadedUnit=unit.read_text())", 1)
-	if commandSuite == "delivery-signal" {
+	if commandSuite == "delivery-signal" || commandSuite == "monitor-signal" {
 		manager = signalProviderCLIManager(manager)
+	}
+	if strings.HasPrefix(commandSuite, "monitor") {
+		manager = monitorOperatingCLIManager(manager)
 	}
 	write("systemctl", manager, 0700)
 	startBackupCLISourceBroker(t, dir)
@@ -251,7 +261,9 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	}
 	pattern := backupCLINamespacePattern(t.Name(), flag.Lookup("test.run").Value.String())
 	if commandSuite != "" && !strings.Contains(pattern, "/") {
-		if commandSuite == "delivery-signal" || commandSuite == "delivery-report-route" || commandSuite == "delivery-providers" || commandSuite == "delivery-limits" || commandSuite == "delivery-producer" || commandSuite == "delivery-routes" || commandSuite == "delivery-destination" || commandSuite == "delivery-declaration" || (commandSuite == "delivery-derived-freshness" || (commandSuite == "delivery-source-addition" || commandSuite == "delivery-source-replacement")) {
+		if strings.HasPrefix(commandSuite, "monitor") {
+			pattern += "/" + commandSuite + "$"
+		} else if commandSuite == "delivery-signal" || commandSuite == "delivery-report-route" || commandSuite == "delivery-providers" || commandSuite == "delivery-limits" || commandSuite == "delivery-producer" || commandSuite == "delivery-routes" || commandSuite == "delivery-destination" || commandSuite == "delivery-declaration" || (commandSuite == "delivery-derived-freshness" || (commandSuite == "delivery-source-addition" || commandSuite == "delivery-source-replacement")) {
 			pattern += "/" + commandSuite + "$"
 		} else if commandSuite == "backup-telegram-destination" {
 			pattern += "/backup-telegram-destination$"
@@ -421,7 +433,14 @@ func testBackupCLIInNamespace(t *testing.T, commandSuite string) {
 		var out, errs process.Buffer
 		out.Limit, errs.Limit = 1<<20, 16<<10
 		cmd.Stdout, cmd.Stderr = &out, &errs
-		e := process.Run(cmd, 60*time.Second, time.Second)
+		operationBudget := 60 * time.Second
+		// The combined workflow stages three owned components and enrolls source
+		// observation helpers. Give the complete fixture operation enough time
+		// under race instrumentation; real controller deadlines are unchanged.
+		if strings.HasPrefix(commandSuite, "monitor") {
+			operationBudget = 2 * time.Minute
+		}
+		e := process.Run(cmd, operationBudget, time.Second)
 		if (e == nil) != success {
 			t.Fatalf("%s %s success=%t: %v\n%s\n%s", worker, action, success, e, out.Bytes(), errs.Bytes())
 		}
@@ -444,9 +463,16 @@ func testBackupCLIInNamespace(t *testing.T, commandSuite string) {
 		return b
 	}
 
+	if strings.HasPrefix(commandSuite, "monitor") {
+		t.Run(commandSuite, func(t *testing.T) {
+			testMonitoringOperatingCLI(t, root, policy, write, read, run, commandSuite == "monitor-signal")
+		})
+		return
+	}
+
 	if commandSuite == "delivery-signal" || commandSuite == "delivery-report-route" || commandSuite == "delivery-providers" || commandSuite == "delivery-limits" || commandSuite == "delivery-producer" || commandSuite == "delivery-routes" || commandSuite == "delivery-destination" || commandSuite == "delivery-declaration" || (commandSuite == "delivery-derived-freshness" || (commandSuite == "delivery-source-addition" || commandSuite == "delivery-source-replacement")) {
 		t.Run(commandSuite, func(t *testing.T) {
-			if commandSuite == "delivery-signal" {
+			if commandSuite == "delivery-signal" || commandSuite == "monitor-signal" {
 				testSignalProvidersCLI(t, root, policy, write, read, run)
 				return
 			}

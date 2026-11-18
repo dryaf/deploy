@@ -2,7 +2,7 @@
 
 Fresh Signal direct-alert setup uses `deploy-signal-native`, a separate Go
 executable using Rust libsignal through CGO. The backup/gateway helper keeps its
-existing CGO=0 build. Signal remains an optional preview, with its own live gate.
+existing CGO=0 build. Signal has its own native/provider live gate within the supported Pi workflow.
 
 Deploy owns the private Unix HTTP relay, account lease, executable digest,
 link-attempt journal, service identity, recipient approval and delivery outbox.
@@ -52,17 +52,24 @@ installed OS and exact executable still need the native FR-L12 loader check.
 Use the two binaries as `WORKER_SIGNAL_AMD64` and `WORKER_SIGNAL_ARM64` inputs to
 the normal worker-bundle assembly, or select the target executable and its exact
 SHA256 in YAML. The core Telegram release does not require these inputs.
+The separate [preview candidate handoff](../development/pi-server-handoff.md)
+describes the prepared matching kit and offline checks before operator tests.
 
 ## Supported protocol surface
 
 The child accepts only the exact bounded grammar emitted by Deploy's existing
-relay: version probe, fresh named-device linking, local public account inspection,
-direct text send and receive maintenance. It is not a general signal-cli command
+relay: version probe, fresh named-device linking, reviewed per-operation relinking,
+setup-only recipient resolution, local public account inspection, direct text
+send and receive maintenance. It is not a general signal-cli command
 implementation. Its identity is `deploy-signal-native libsignal-0.96.4-v1`.
 
-Direct destinations must be recipient **ACI UUIDs**. Phone-number discovery,
-groups, attachments, account registration, history transfer and interactive
-commands are not exposed. Linking uses an existing primary device; the link URI
+Runtime destinations are pinned **ACI UUIDs**. Setup additionally accepts self
+(local ACI resolution) and exact international-phone discovery. A reviewed relink
+preserves the original account/service identity. Groups, attachments, account
+registration, history transfer and interactive commands are not exposed.
+The reviewed SDK overlay supplies the proper SyncMessage.Sent Note-to-Self
+format, excludes the current device and follows only explicit 409/410 device-list
+rejections. Its source hashes are recorded separately in build.json. Linking uses an existing primary device; the link URI
 goes only to Deploy's private terminal writer. Receive maintenance drains events
 for session/prekey upkeep and discards message content. It cannot execute commands.
 It runs in bounded child windows under the relay's existing account admission.
@@ -96,7 +103,9 @@ case; the adapter does not silently replace the device.
 
 Old `signal-cli` directories are not imported. Historical preview version pins
 remain explicitly distinct in existing readers/fixtures; fresh setup selects the
-native backend. There is no implicit service/account migration or relinking.
+native backend. There is no implicit service/account migration. Explicit reviewed same-account
+relinking archives old native state, fences unknown attempts and binds fresh
+qualification to the completed session. See [operator recovery](../workers/signal.md#replace-a-broken-linked-device-session).
 
 ## Qualification
 

@@ -16,10 +16,20 @@ import (
 )
 
 func backupDesired(d config.DesiredWorkers) config.DesiredWorkers {
+	// Backup retains only the monitoring facts its shared gateway needs. Probe
+	// URLs, metric rules and history retention have a different owner and must
+	// not stage or requalify capture when edited.
+	if m := d.Monitor; m != nil {
+		d.Monitor = &config.MonitorDeclaration{Enabled: m.Enabled, Interval: m.Interval, StaleAfter: m.StaleAfter, Notifications: m.Notifications, Paths: m.Paths}
+	}
 	if d.Backup == nil || d.Backup.Notifications.Worker == "" {
 		d.Notification = nil
 	}
 	return d
+}
+
+func backupDesiredPolicyHash(d config.DesiredWorkers) (string, error) {
+	return backupDesired(d).Fingerprint()
 }
 
 // Retained snapshots are comparison evidence only. Return field names and
@@ -30,6 +40,9 @@ func notificationDiffPolicy(d config.DesiredWorkers) config.DesiredWorkers {
 	if scope.Backup != nil {
 		projected.Backup = &config.BackupDeclaration{Freshness: scope.Backup.Freshness,
 			Notifications: config.DesiredBackupNotifications{Worker: scope.Backup.Worker, Route: scope.Backup.Route}}
+	}
+	if scope.Monitor != nil {
+		projected.Monitor = &config.MonitorDeclaration{Interval: scope.Monitor.Interval, StaleAfter: scope.Monitor.StaleAfter, Notifications: config.MonitorNotifications{Worker: scope.Monitor.Worker, Route: scope.Monitor.Route}}
 	}
 	return projected
 }

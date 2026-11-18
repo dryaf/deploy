@@ -24,8 +24,15 @@ import (
 )
 
 const signalProviderCLIFixture = `package main
-import("fmt";"os";"slices")
-func main(){if slices.Contains(os.Args,"--version"){fmt.Println("deploy-signal-native libsignal-0.96.4-v1");return};if slices.Contains(os.Args,"listAccounts"){fmt.Print(` + "`" + `[{"number":"+10000000000","aci":"11111111-1111-4111-8111-111111111111"}]` + "`" + `);return};if slices.Contains(os.Args,"link"){fmt.Println("synthetic-private-link-no-network");return};if slices.Contains(os.Args,"send")||slices.Contains(os.Args,"receive"){return};os.Exit(7)}
+import("fmt";"os";"slices";"time")
+func main(){
+ if slices.Contains(os.Args,"--version"){fmt.Println("deploy-signal-native libsignal-0.96.4-v1");return}
+ if slices.Contains(os.Args,"listAccounts"){fmt.Print("[{\"number\":\"+10000000000\",\"aci\":\"11111111-1111-4111-8111-111111111111\"}]");return}
+ if slices.Contains(os.Args,"resolveRecipient"){if slices.Contains(os.Args,"+43999999999"){os.Exit(10)};fmt.Print("{\"aci\":\"11111111-1111-4111-8111-111111111111\"}");return}
+ if slices.Contains(os.Args,"relink"){time.Sleep(2*time.Second);return}
+ if slices.Contains(os.Args,"link"){fmt.Println("synthetic-private-link-no-network");return}
+ if slices.Contains(os.Args,"send")||slices.Contains(os.Args,"receive"){return};os.Exit(7)
+}
 `
 
 func signalProviderCLIManager(manager string) string {

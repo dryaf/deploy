@@ -340,7 +340,7 @@ func (c CLI) prepareBackupDependency(ctx context.Context, v Invocation, inv conf
 	}
 	reserved, err := reserver.Reserve(ctx, *plan)
 	if err != nil {
-		return zero, err
+		return zero, fmt.Errorf("reserve backup producer: %w", err)
 	}
 	if reserved.Schema != 1 || reserved.Stage != "reserved" || reserved.Producer == nil || reserved.Producer.Validate(reserved.WorkerID) != nil || !safefs.ValidID(reserved.ArchiveID, "a") {
 		return zero, fmt.Errorf("invalid backup producer reservation")
@@ -375,7 +375,7 @@ func (c CLI) prepareBackupDependency(ctx context.Context, v Invocation, inv conf
 		return zero, fmt.Errorf("led_host_prerequisite: apply the reviewed host prerequisite before resuming backup setup")
 	}
 	if err != nil {
-		return zero, err
+		return zero, fmt.Errorf("reconcile notification gateway: %w", err)
 	}
 	if result.Version != 1 || result.Code != "ok" || (result.State != "verification" && result.State != "needs_qualification" && result.State != "delivery_admitted" && result.State != "reporting_connected" && result.State != "commands_admitted" && result.State != "commands_disabled") || result.Identity == nil || !result.Identity.Valid() {
 		return zero, fmt.Errorf("notification dependency has not confirmed real producer enrollment")

@@ -79,6 +79,9 @@ func AcquireRuntime(path string) (*Lease, error) {
 	}
 	defer d.Close()
 	defer guard.Close()
+	if err = requireNativeRelinkComplete(d); err != nil {
+		return nil, err
+	}
 	if err = requireNoRecovery(d); err != nil {
 		return nil, err
 	}

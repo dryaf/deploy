@@ -86,7 +86,17 @@ func inspectDeclaredSignalProgress(ctx context.Context, r ControlRequest, paths 
 	var saved signalSetupRecord
 	err = d.ReadJSON("service.json", &saved)
 	if err == nil {
-		if saved.Version != 1 || saved.Spec.Operation != pins.Operation || saved.Account.Path != resolved.Account || saved.Account.Operation != pins.Operation || saved.Spec.Root != resolved.Service || saved.Spec.AccountState != resolved.Account || saved.Spec.Inbox.State != resolved.Inbox || saved.Spec.BinarySHA256 != pins.HelperHash || saved.Spec.CLISHA256 != pins.CLIHash || saved.Spec.AccountSHA256 != pins.AccountHash || saved.Spec.RecipientSHA256 != pins.RecipientHash {
+		recipientHash := pins.RecipientHash
+		var resolution signalRecipientResolution
+		if e := d.ReadJSON("recipient-resolution.json", &resolution); e == nil {
+			if resolution.Version != 1 || resolution.SelectorHash != pins.RecipientHash || resolution.AccountHash != pins.AccountHash || resolution.NativeHash != pins.CLIHash || resolution.LinkHash != saved.Spec.LinkHash || signalaccount.ValidateNativeRecipient(signalaccount.NativeVersion, resolution.ACI) != nil {
+				return result, true, fmt.Errorf("Signal recipient resolution authority changed")
+			}
+			recipientHash = inputDigest([]byte(resolution.ACI + "\n"))
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return result, true, e
+		}
+		if saved.Version != 1 || saved.Spec.Operation != pins.Operation || saved.Account.Path != resolved.Account || saved.Account.Operation != pins.Operation || saved.Spec.Root != resolved.Service || saved.Spec.AccountState != resolved.Account || saved.Spec.Inbox.State != resolved.Inbox || saved.Spec.BinarySHA256 != pins.HelperHash || saved.Spec.CLISHA256 != pins.CLIHash || saved.Spec.AccountSHA256 != pins.AccountHash || saved.Spec.RecipientSHA256 != recipientHash {
 			return result, true, fmt.Errorf("Signal service setup authority changed")
 		}
 		if err = signalaccount.InspectNativeAccountReservation(saved.Account); err != nil {
@@ -94,7 +104,7 @@ func inspectDeclaredSignalProgress(ctx context.Context, r ControlRequest, paths 
 		}
 		m, complete, err := install.InspectFreshSignalSetup(ctx, saved.Spec, false)
 		if err != nil {
-			return result, true, err
+			return result, true, fmt.Errorf("inspect pending Signal service: %w", err)
 		}
 		if record.Complete && (!complete || protocol.Hash(m) != record.Children[0].Receipt) {
 			return result, true, fmt.Errorf("completed Signal child receipt is missing or changed")

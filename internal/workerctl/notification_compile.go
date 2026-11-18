@@ -75,11 +75,26 @@ func deferredBackupLEDBindings(d config.DesiredWorkers) bool {
 // specialist reserves its identity. This grants no enrollment or health claim;
 // the exact policy is compiled only when the real reservation is supplied.
 func deferredBackupProducer(d config.DesiredWorkers) bool {
-	if d.Notification == nil || len(d.Notification.Producers) != 1 || d.Backup == nil || !config.WorkerEnabled(d.Backup.Enabled) || !config.WorkerEnabled(d.Backup.Notifications.Enabled) || d.Backup.Notifications.Worker == "" {
+	if d.Notification == nil || len(d.Notification.Producers) == 0 {
 		return false
 	}
-	p, ok := d.Notification.Producers["backup-worker"]
-	return ok && slices.Contains(p.Routes, d.Backup.Notifications.Route)
+	for name, p := range d.Notification.Producers {
+		switch name {
+		case "backup-worker":
+			b := d.Backup
+			if b == nil || !config.WorkerEnabled(b.Enabled) || !config.WorkerEnabled(b.Notifications.Enabled) || b.Notifications.Worker == "" || !slices.Contains(p.Routes, b.Notifications.Route) {
+				return false
+			}
+		case "monitor-worker":
+			m := d.Monitor
+			if m == nil || !config.WorkerEnabled(m.Enabled) || !config.WorkerEnabled(m.Notifications.Enabled) || m.Notifications.Worker == "" || !slices.Contains(p.Routes, m.Notifications.Route) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 func bootstrapSupport(d config.DesiredWorkers) error {
 	if err := directNotificationSupport(d); err != nil {

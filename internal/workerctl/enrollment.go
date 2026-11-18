@@ -10,6 +10,7 @@ import (
 
 	"github.com/dryaf/deploy/internal/backup"
 	"github.com/dryaf/deploy/internal/config"
+	"github.com/dryaf/deploy/internal/monitor"
 	"github.com/dryaf/deploy/internal/notification/install"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/safefs"
@@ -22,13 +23,23 @@ type notificationEnrollmentLifecycle struct {
 
 func reconcileReservedBackup(ctx context.Context, r ControlRequest, paths ResolvedPaths, executable string, d *safefs.Directory, old OperationJournal, input install.RuntimeInput, unbound ControlResult) (ControlResult, error) {
 	b := r.Desired.Backup
-	if b == nil || !config.WorkerEnabled(b.Enabled) || !config.WorkerEnabled(b.Notifications.Enabled) || b.Notifications.Worker == "" {
+	m := r.Desired.Monitor
+	monitorEnabled := m != nil && config.WorkerEnabled(m.Enabled) && config.WorkerEnabled(m.Notifications.Enabled) && m.Notifications.Worker == r.Server
+	backupEnabled := b != nil && config.WorkerEnabled(b.Enabled) && config.WorkerEnabled(b.Notifications.Enabled) && b.Notifications.Worker != ""
+	if !backupEnabled && !monitorEnabled {
 		return unbound, nil
 	}
-	if b.Notifications.Worker != r.Server {
+	if backupEnabled && b.Notifications.Worker != r.Server {
 		return unbound, fmt.Errorf("shared notifications require the same server and UID")
 	}
-	reservation, present, err := backup.InspectReservedProducer(r.Facts.Home, r.DesiredHash, paths.Installation, b.Notifications.Route)
+	var reservation backup.ProducerReservation
+	var present bool
+	var err error
+	if backupEnabled {
+		reservation, present, err = backup.InspectReservedProducer(r.Facts.Home, r.DesiredHash, paths.Installation, b.Notifications.Route)
+	} else {
+		present = true
+	}
 	if err != nil {
 		return unbound, err
 	}
@@ -37,6 +48,18 @@ func reconcileReservedBackup(ctx context.Context, r ControlRequest, paths Resolv
 			return unbound, fmt.Errorf("enrolled backup reservation missing; recovery required")
 		}
 		return unbound, nil
+	}
+	if monitorEnabled {
+		mp, e := ResolvePaths("monitor-worker", m.Paths, r.Facts)
+		if e != nil {
+			return unbound, e
+		}
+		if _, e = monitor.ReadReservation(mp.State); e != nil {
+			if errors.Is(e, os.ErrNotExist) && !enrolledNotificationJournal(old) {
+				return unbound, nil
+			}
+			return unbound, fmt.Errorf("monitor reservation missing or damaged: %w", e)
+		}
 	}
 	result := unbound
 	if remappingJournal(old) || enrolledOutputJournal(old) || sharedLimitsJournal(old) {
@@ -91,11 +114,15 @@ func reconcileReservedBackup(ctx context.Context, r ControlRequest, paths Resolv
 // receipt, while the original operation remains in private history.
 func enrollReservedBackup(ctx context.Context, r ControlRequest, paths ResolvedPaths, executable string, d *safefs.Directory, old OperationJournal, input install.RuntimeInput, reservation backup.ProducerReservation, lifecycle notificationEnrollmentLifecycle) (ControlResult, error) {
 	result := ControlResult{Version: 1}
-	if err := reservation.Validate(reservation.Producer.ID); err != nil {
-		return result, err
+	if reservation.Producer.Valid() {
+		if err := reservation.Validate(reservation.Producer.ID); err != nil {
+			return result, err
+		}
 	}
 	b := r.Desired.Backup
-	if b == nil || !config.WorkerEnabled(b.Enabled) || !config.WorkerEnabled(b.Notifications.Enabled) || b.Notifications.Worker != r.Server {
+	m := r.Desired.Monitor
+	monitorEnabled := m != nil && config.WorkerEnabled(m.Enabled) && config.WorkerEnabled(m.Notifications.Enabled) && m.Notifications.Worker == r.Server
+	if !reservation.Producer.Valid() && !monitorEnabled || reservation.Producer.Valid() && (b == nil || !config.WorkerEnabled(b.Enabled) || !config.WorkerEnabled(b.Notifications.Enabled) || b.Notifications.Worker != r.Server) {
 		return result, fmt.Errorf("backup reservation requires the declared local notification dependency")
 	}
 	if err := validateOperationJournal(old); err != nil {

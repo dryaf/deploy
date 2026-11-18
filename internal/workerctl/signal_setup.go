@@ -67,6 +67,7 @@ type signalSetupStep struct {
 	provider                   config.ProviderDeclaration
 	helperSource, nativeSource string
 	account, recipient         []byte
+	recipientSelector          []byte
 	display                    io.Writer
 	lifecycle                  signalSetupLifecycle
 	manifest                   install.FreshSignalManifest
@@ -74,7 +75,7 @@ type signalSetupStep struct {
 
 func (s *signalSetupStep) Name() string { return "signal-service" }
 func (s *signalSetupStep) inputPins(op string) signalSetupPins {
-	return signalSetupPins{Version: 1, Operation: op, DesiredHash: s.request.DesiredHash, Paths: s.paths, HelperHash: s.request.HelperSHA256, CLIHash: s.request.SignalSHA256, AccountHash: inputDigest(s.account), RecipientHash: inputDigest(s.recipient)}
+	return signalSetupPins{Version: 1, Operation: op, DesiredHash: s.request.DesiredHash, Paths: s.paths, HelperHash: s.request.HelperSHA256, CLIHash: s.request.SignalSHA256, AccountHash: inputDigest(s.account), RecipientHash: inputDigest(s.inputRecipient())}
 }
 func (s *signalSetupStep) pin(op string, create bool) (bool, error) {
 	var actual signalSetupPins
@@ -97,9 +98,58 @@ func (s *signalSetupStep) pin(op string, create bool) (bool, error) {
 		return false, err
 	}
 	if protocol.Hash(actual) != protocol.Hash(s.inputPins(op)) {
-		return false, fmt.Errorf("Signal input or installation pins changed; review retained setup")
+		if err := s.reviseUnresolvedRecipient(op, actual, create); err != nil {
+			return false, err
+		}
 	}
 	return true, nil
+}
+
+// Recipient discovery can fail after the account has linked successfully. An
+// explicit resume may correct only that still-unpublished input. Once any
+// recipient authority or service exists, normal immutable input rules apply.
+func (s *signalSetupStep) reviseUnresolvedRecipient(op string, before signalSetupPins, write bool) error {
+	after := s.inputPins(op)
+	comparable := after
+	comparable.RecipientHash = before.RecipientHash
+	if protocol.Hash(before) != protocol.Hash(comparable) {
+		return fmt.Errorf("Signal input or installation pins changed; review retained setup")
+	}
+	for _, path := range []string{s.paths.Inbox, s.paths.Service, s.paths.RecipientFile, filepath.Join(s.paths.Control, "recipient-resolution.json"), filepath.Join(s.paths.Control, "service.json")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("Signal recipient already has retained authority; input changes require a separate reviewed installation")
+		}
+	}
+	if _, err := os.Lstat(s.paths.Account); err == nil {
+		linked, err := signalaccount.Inspect(s.paths.Account)
+		if err != nil || linked.Operation != "" && linked.Operation != op || linked.State != "none" && !linked.RuntimeAllowed {
+			return fmt.Errorf("Signal account requires review before correcting recipient input")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !write {
+		return nil
+	}
+	revision := struct {
+		Before signalSetupPins `json:"before"`
+		After  signalSetupPins `json:"after"`
+	}{before, after}
+	name := "recipient-revision-" + protocol.Hash(revision) + ".json"
+	var retained struct {
+		Before signalSetupPins `json:"before"`
+		After  signalSetupPins `json:"after"`
+	}
+	if err := s.directory.ReadJSON(name, &retained); errors.Is(err, os.ErrNotExist) {
+		if err = s.directory.WriteJSON(name, revision, false); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else if protocol.Hash(retained) != protocol.Hash(revision) {
+		return fmt.Errorf("Signal recipient correction receipt changed")
+	}
+	return s.directory.WriteJSON("inputs.json", after, true)
 }
 func (s *signalSetupStep) helperPath() string {
 	return filepath.Join(s.gateway.Data, "signal", "artifacts", s.request.HelperSHA256, "deploy")
@@ -134,6 +184,9 @@ func (s *signalSetupStep) record(op string) (signalSetupRecord, error) {
 	return r, nil
 }
 func (s *signalSetupStep) Inspect(ctx context.Context, op string) (string, bool, error) {
+	if ready, err := s.loadRecipientResolution(); err != nil || !ready {
+		return "", false, err
+	}
 	exists, err := s.pin(op, false)
 	if err != nil || !exists {
 		return "", false, err
@@ -195,7 +248,7 @@ func (s *signalSetupStep) Run(ctx context.Context, op string) error {
 			return err
 		}
 	}
-	if s.provider.RecipientInput != "" {
+	if s.provider.RecipientInput != "" && s.recipientSelector == nil {
 		if err = publishPrivateInput(s.paths.RecipientFile, s.recipient); err != nil {
 			return err
 		}
@@ -247,6 +300,9 @@ func (s *signalSetupStep) Run(ctx context.Context, op string) error {
 	}
 	if s.provider.Account != "" && s.provider.Account != account {
 		return fmt.Errorf("linked Signal account differs from declaration")
+	}
+	if err = s.resolveRecipient(ctx, native, linked); err != nil {
+		return err
 	}
 	inbox, err := relay.BootstrapFreshInbox(ctx, s.paths.Inbox, op, account)
 	if err != nil {
@@ -390,12 +446,12 @@ func prepareDeclaredSignal(ctx context.Context, r ControlRequest, paths Resolved
 	}
 	// Validate the entire provider/route declaration before account linking or
 	// permanent native service ownership, including combined Telegram inputs.
-	compiled, err := compileDirectSignalNotification(r.Desired, paths, r.Facts.Home, secrets, resolved)
+	compiled, err := compileDirectSignalInput(r.Desired, paths, r.Facts.Home, secrets, resolved, true)
 	if err != nil {
 		return zero, resolved, nil, err
 	}
 	if _, err = compiled.Resolve(); err != nil {
-		return zero, resolved, nil, err
+		return zero, resolved, nil, fmt.Errorf("resolve Signal preflight runtime: %w", err)
 	}
 	// Refuse a changed/removed gateway before linking or provisioning its child.
 	var previous OperationJournal
@@ -449,6 +505,15 @@ func prepareDeclaredSignal(ctx context.Context, r ControlRequest, paths Resolved
 	}
 	defer d.Close()
 	step := &signalSetupStep{request: r, gateway: paths, paths: resolved, directory: d, provider: p, helperSource: helper, nativeSource: nativeSource, account: secrets["signal_account"], recipient: secrets["signal_recipient"], display: display, lifecycle: lifecycle}
+	if signalaccount.ValidateNativeRecipient(signalaccount.NativeVersion, strings.TrimSpace(string(step.recipient))) != nil {
+		if p.RecipientInput == "" {
+			return zero, resolved, nil, fmt.Errorf("phone/self recipient setup requires a local private recipient input; existing worker files must contain an approved ACI")
+		}
+		step.recipientSelector = append([]byte(nil), step.recipient...)
+		if _, err = step.loadRecipientResolution(); err != nil {
+			return zero, resolved, nil, err
+		}
+	}
 	pins := OperationPins{DesiredScope: r.DesiredScope, Worker: r.Worker, Action: "apply", DesiredHash: r.DesiredHash, UID: r.Facts.UID, Home: r.Facts.Home, Artifacts: map[string]string{"helper": r.HelperSHA256, "signal": r.SignalSHA256}, Installations: map[string]string{"signal-service": resolved.Service, "signal-account": resolved.Account, "signal-inbox": resolved.Inbox}}
 	if parent != nil && !previous.Complete && limitsJournal(previous) && policyJournalKind(previous) == "providers" {
 		// Validate while only the gateway lock is held; the native verifier
@@ -483,12 +548,20 @@ func prepareDeclaredSignal(ctx context.Context, r ControlRequest, paths Resolved
 		}
 	}
 	if err = step.resumeStoppedChild(ctx, pins); err != nil {
-		return zero, resolved, nil, err
+		return zero, resolved, nil, fmt.Errorf("resume owned Signal child: %w", err)
 	}
 	if reused, err := step.reuse(ctx, pins, parent, previous); reused || err != nil {
+		secrets["signal_recipient"] = step.recipient
+		if err != nil {
+			err = fmt.Errorf("reuse Signal child: %w", err)
+		}
 		return step.manifest, resolved, secrets, err
 	}
 	_, err = (JournalCoordinator{Directory: d}).Apply(ctx, pins, []LifecycleStep{step})
+	if err != nil {
+		err = fmt.Errorf("coordinate Signal setup: %w", err)
+	}
+	secrets["signal_recipient"] = step.recipient
 	return step.manifest, resolved, secrets, err
 }
 
@@ -541,7 +614,12 @@ func (s *signalSetupStep) reuse(ctx context.Context, wanted OperationPins, paren
 	if selectedPaths != retained.Paths {
 		return false, fmt.Errorf("native Signal service paths changed")
 	}
-	if s.paths != retained.Paths || inputDigest(s.account) != retained.AccountHash || inputDigest(s.recipient) != retained.RecipientHash {
+	recipientHash, selector, e := retainedSignalRecipient(s.directory, retained)
+	if e != nil {
+		return false, e
+	}
+	original.recipientSelector = selector
+	if s.paths != retained.Paths || inputDigest(s.account) != retained.AccountHash || inputDigest(s.recipient) != recipientHash {
 		if err = install.InspectRetainedFreshSignalDeliverySelection(s.paths.Service, s.paths.AccountFile, s.paths.RecipientFile, inputDigest(s.account), inputDigest(s.recipient)); err != nil {
 			return false, err
 		}
@@ -553,6 +631,12 @@ func (s *signalSetupStep) reuse(ctx context.Context, wanted OperationPins, paren
 		original.recipient, err = ReadCredentialInput(retained.Paths.RecipientFile)
 		if err != nil {
 			return false, err
+		}
+		var resolved signalRecipientResolution
+		if e := s.directory.ReadJSON("recipient-resolution.json", &resolved); e == nil && resolved.SelectorHash == retained.RecipientHash && resolved.SelectorHash == inputDigest(resolved.Selector) {
+			original.recipientSelector = append([]byte(nil), resolved.Selector...)
+		} else if e != nil && !os.IsNotExist(e) {
+			return false, e
 		}
 	}
 	providerPending := !gateway.Complete && limitsJournal(gateway) && policyJournalKind(gateway) == "providers"
@@ -664,7 +748,7 @@ func (s *signalSetupStep) resumeStoppedRecord(ctx context.Context, operation, re
 	}
 	record, err := s.record(operation)
 	if err != nil {
-		return err
+		return fmt.Errorf("read Signal resume record: %w", err)
 	}
 	m, complete, err := s.lifecycle.inspect(ctx, record.Spec)
 	if err == nil {

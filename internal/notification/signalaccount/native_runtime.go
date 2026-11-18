@@ -287,6 +287,9 @@ func (r *NativeRuntime) check() error {
 		return err
 	}
 	defer d.Close()
+	if err = requireNativeRelinkComplete(d); err != nil {
+		return err
+	}
 	if err = sameAccountDirectory(r.dir, d); err != nil {
 		return err
 	}

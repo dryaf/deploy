@@ -222,6 +222,11 @@ func enrollSourceWorker(home string, request SourceEnrollmentRequest) (SourceEnr
 		return result, fmt.Errorf("source .ssh must be private (0700)")
 	}
 	var old []byte
+	authorizedLease, err := sshDir.Lock("deploy-authorized-keys.lock", true, true)
+	if err != nil {
+		return result, err
+	}
+	defer authorizedLease.Close()
 	file, err := sshDir.Open("authorized_keys", unix.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err == nil {
 		info, e := file.Stat()

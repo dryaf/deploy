@@ -15,6 +15,7 @@ import (
 	"github.com/dryaf/deploy/internal/config"
 	"github.com/dryaf/deploy/internal/deployment"
 	"github.com/dryaf/deploy/internal/inventory"
+	"github.com/dryaf/deploy/internal/monitor"
 	notificationinstall "github.com/dryaf/deploy/internal/notification/install"
 	"github.com/dryaf/deploy/internal/ui"
 	"github.com/dryaf/deploy/internal/workerctl"
@@ -26,6 +27,11 @@ func Main() {
 	flag.StringVar(&ui.ServersFile, "servers", "", "Server inventory path (default: server.yaml beside deploy.yaml)")
 	flag.BoolVar(&ui.NonInteractive, "non-interactive", false, "Never prompt for worker configuration")
 	flag.BoolVar(&ui.JSON, "json", false, "Versioned structured worker output")
+	flag.Usage = func() {
+		printUsage()
+		fmt.Println("\nGlobal options:")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	args := flag.Args()
@@ -35,6 +41,68 @@ func Main() {
 	}
 
 	switch args[0] {
+	case "help":
+		if len(args) == 1 {
+			printUsage()
+			return
+		}
+		if len(args) != 2 {
+			backupFatal("Usage: deploy help [workers|backup-worker|monitor-worker|notification-worker|advanced]")
+		}
+		switch args[1] {
+		case "advanced":
+			printAdvancedUsage()
+		case "workers":
+			if err := (workerctl.CLI{Out: os.Stdout, Err: os.Stderr}).RunWorkers(context.Background(), nil, workerctl.Options{}); err != nil {
+				backupFatal("Help: %v", err)
+			}
+		case "backup-worker", "monitor-worker", "notification-worker":
+			if err := workerctl.PrintWorkerHelp(os.Stdout, args[1]); err != nil {
+				backupFatal("Help: %v", err)
+			}
+		default:
+			backupFatal("Unknown help topic %q; run deploy --help", args[1])
+		}
+	case "monitor-agent":
+		if len(args) != 4 || args[1] != "serve" || args[2] != "--policy" || args[3] == "" {
+			backupFatal("invalid monitor agent invocation")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := monitor.ServeAgent(ctx, args[3], os.Stdin, os.Stdout); err != nil {
+			backupFatal("Monitor agent request rejected")
+		}
+	case "monitor-worker":
+		if workerHelp(args[0], args[1:]) {
+			return
+		}
+		local := false
+		for _, arg := range args[1:] {
+			local = local || arg == "--local"
+		}
+		if local {
+			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer cancel()
+			if err := monitor.RunLocal(ctx, args[1:], os.Stdout); err != nil {
+				backupFatal("Monitoring: %v", err)
+			}
+		} else {
+			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer cancel()
+			c := workerctl.CLI{Out: os.Stdout, Err: os.Stderr}
+			options := workerctl.Options{Inventory: ui.InventoryPath(""), DryRun: ui.DryRun, JSON: ui.JSON, NonInteractive: ui.NonInteractive}
+			if err := c.Run(ctx, "monitor-worker", args[1:], options); err != nil {
+				backupFatal("Monitoring: %v", err)
+			}
+		}
+	case "workers":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		controller := workerctl.CLI{Out: os.Stdout, Err: os.Stderr}
+		options := workerctl.Options{Inventory: ui.InventoryPath(""), DryRun: ui.DryRun, JSON: ui.JSON, NonInteractive: ui.NonInteractive}
+		if err := controller.RunWorkers(ctx, args[1:], options); err != nil {
+			backupFatal("Worker setup: %v", err)
+		}
 	case "led-host":
 		if ui.DryRun {
 			backupFatal("use led-host review for read-only prerequisite inspection")
@@ -107,6 +175,9 @@ func Main() {
 			backupFatal("Capture: %v", err)
 		}
 	case "backup-worker":
+		if workerHelp(args[0], args[1:]) {
+			return
+		}
 		if runDeclarativeWorker(args[0], args[1:]) {
 			return
 		}
@@ -114,6 +185,9 @@ func Main() {
 			backupFatal("Backup worker: %v", err)
 		}
 	case "notification-worker":
+		if workerHelp(args[0], args[1:]) {
+			return
+		}
 		if runDeclarativeWorker(args[0], args[1:]) {
 			return
 		}
@@ -372,57 +446,6 @@ func Main() {
 		printUsage()
 		os.Exit(1)
 	}
-}
-
-func printUsage() {
-	fmt.Println("Usage: deploy [--servers <path>] [--dry-run] <command> [args]")
-	fmt.Println("Commands:")
-	fmt.Println("  <backup-worker|notification-worker> <plan|status|configure|import|adopt> SERVER  Version-3 policy tools")
-	fmt.Println("  --dry-run <backup-worker|notification-worker> SERVER              Offline preview")
-	fmt.Println("  server migrate --to-version 3                                    Print a migration candidate")
-	fmt.Println("  notification-worker [apply|resume] SERVER                        Install/resume Telegram gateway; admit delivery after qualification")
-	fmt.Println("  notification-worker qualify SERVER                             Record actual qualification observations through a resumable wizard")
-	fmt.Println("  backup-worker qualify SERVER                                   Record actual backup qualification observations")
-	fmt.Println("  backup-worker activate SERVER                                  Enable schedules after qualification and a successful manual backup")
-	fmt.Println("  backup-worker run SERVER                                       Request one manual backup; inspect status/logs for completion")
-	fmt.Println("  notification-worker test SERVER [--provider NAME]               Test one YAML-configured destination without automatic fallback")
-	fmt.Println("  backup-worker [apply|resume|uninstall] SERVER                    Stage backup/dependency or remove standalone services")
-	fmt.Println("  notification-worker <test|uninstall> SERVER                       Explicit diagnostic / unbound service removal")
-	fmt.Println("  Signal/LED setup and general migrations remain in development.")
-	fmt.Println("  backup-worker <setup|update|status|run|list|pull|recover|verify|prune|restore-check|recovery-notifications|recovery-handoff|recovery-led-evidence|recovery-led-clear> …")
-	fmt.Println("  notification-worker <init|serve|status|notify-test> --local …")
-	fmt.Println("  notification-worker <snapshot|snapshot-verify|recovery-prepare|recovery-status|recovery-checkpoint|recovery-checkpoint-verify|recovery-publication-prepare|recovery-publication-verify|recovery-publish|recovery-review|recovery-decide> --local …")
-	fmt.Println("  notification-worker <setup|update> --local --spec <file> (native verification only)")
-	fmt.Println("  notification-worker <resume|uninstall|installation-status> --local --root <path>")
-	fmt.Println("  notification-worker <qualification-template|qualification-status> --local --root <path>")
-	fmt.Println("  notification-worker qualify --local --root <path> --report <file> (records evidence; no activation)")
-	fmt.Println("  notification-worker signal-link-status --local --state-dir <account-path>")
-	fmt.Println("  notification-worker signal-link-resolve --local --state-dir <account-path> --operation <id> --accept-account-state --reason <text>")
-	fmt.Println("  notification-worker <queue-inspect|receipts-inspect> --local …")
-	fmt.Println("  notification-worker receipts-compact --local --config <file> --state-dir <path> --producer <id> [--apply]")
-	fmt.Println("  notification-worker rollback --local --root <path> --from-revision <id> (same-schema executable only)")
-	fmt.Println("  notification-worker <message-review|message-decide|message-decision-status> --local … (stopped worker)")
-	fmt.Println("  ls [--json] [--managed] [server] Read local or named-server inventory")
-	fmt.Println("  validate <env>|--server  Validate configuration locally")
-	fmt.Println("  init [--mode=image]      Generate deploy.yaml")
-	fmt.Println("  release [tag] <env>      Deploy to env. If tag omitted, auto-detects or prompts.")
-	fmt.Println("  status [env]             Show detailed system health. If env omitted, shows all.")
-	fmt.Println("  maintenance <ac> <env>   Manage maintenance page (ac: enable|disable)")
-	fmt.Println("  system-updates <ac> <env> Manage unattended upgrades (status|enable|disable)")
-	fmt.Println("  start <env>              Start service")
-	fmt.Println("  stop <env>               Stop service")
-	fmt.Println("  restart <env>            Restart service")
-	fmt.Println("  enable <env>             Enable service at boot")
-	fmt.Println("  disable <env>            Disable service at boot")
-	fmt.Println("  prune <env>              Clean up unused images/builder cache")
-	fmt.Println("  server <init|provision|migrate> [name] Manage server inventories/infrastructure")
-	fmt.Println("  logs <env>               Stream logs")
-	fmt.Println("  db pull <env>            Sync DB (Remote -> Local)")
-	fmt.Println("  db push <env>            Overwrite Remote DB (Service MUST be stopped first)")
-	fmt.Println("  db backup <env>          Create and verify an off-host snapshot")
-	fmt.Println("  db restore-check <env> <id> Verify off-host backup with application check")
-	fmt.Println("  gen-auth <u?> <p?>       Generate Basic Auth string")
-	fmt.Println("  rights <env> <target>    Manual permission fix (target: 'user' or 'container')")
 }
 
 func backupFatal(format string, args ...any) {

@@ -1,0 +1,103 @@
+# Annotated first-release reference: one Pi, two application servers, Signal.
+# Start with monitoring.yaml if the defaults suit you. This file makes common
+# defaults explicit; optional probe examples remain commented until you need them.
+# Replace the hostnames/users, keep the matching kit beside workers/catalog.json,
+# and run: deploy --servers server.yaml workers setup pi
+# Private provider inputs, Note-to-Self recipient and linking stay in the wizard.
+version: 3
+servers:
+  pi:
+    host: raspberrypi.local
+    user: deploy
+
+    notification_worker:
+      providers: [signal]  # For Telegram also change alerts.primary below.
+      routes:
+        alerts:
+          primary: signal
+
+    backup_worker:
+      sources: [app1, app2]
+      schedule: hourly
+      timezone: UTC       # Example alternative: Europe/Vienna.
+      freshness: 2h       # A successful capture older than this needs attention.
+      # No automatic pruning by default. To explicitly retain 48 per instance:
+      # retention:
+      #   keep_last: 48
+      notifications:
+        worker: pi
+        route: alerts
+      # Home storage is the default and needs the qualified local filesystem.
+      # For a dedicated mounted disk, configure before setup and qualify it:
+      # storage:
+      #   mode: mount
+      #   path: /mnt/backup/deploy
+      #   require_mount: /mnt/backup
+
+    monitor_worker:
+      local: true
+      targets: [app1, app2]
+      interval: 60s
+      timeout: 5s
+      stale_after: 3m
+      failure_count: 3
+      recovery_count: 2
+      repeat_after: 6h
+      host_thresholds:
+        cpu_percent: {above: 90, recover_below: 80}
+        memory_percent: {above: 90, recover_below: 85}
+        disk_percent: {above: 90, recover_below: 85}
+      history:
+        retention: 168h
+        max_samples: 100000
+        max_database_bytes: 67108864   # 64 MiB; oldest samples are expendable.
+        min_free_bytes: 134217728      # 128 MiB reserved from sample collection.
+      notifications:
+        worker: pi
+        route: alerts
+      # Add only probes that exist in your applications. HTTP runs on the Pi;
+      # service/container/file/SQLite metadata checks run on the selected target.
+      # probes:
+      #   api-health:
+      #     kind: http
+      #     url: https://app1.example.net/health
+      #     thresholds:
+      #       latency_ms: {above: 1500, recover_below: 800}
+      #   app-service:
+      #     kind: service
+      #     server: app1
+      #     unit: my-app.service
+      #   app-container:
+      #     kind: container
+      #     server: app2
+      #     container: my-app
+      #   database-size:
+      #     kind: sqlite
+      #     server: app2
+      #     path: ~/apps/my-app/data/app.db
+      #     thresholds:
+      #       wal_bytes: {above: 536870912, recover_below: 268435456}
+      # Optional independent HTTPS heartbeat; keep the URL in a private Pi file.
+      # heartbeat_url_file: ~/.config/deploy/secrets/monitor-heartbeat
+
+  app1:
+    host: app1.example.net
+    user: deploy
+  app2:
+    host: app2.example.net
+    user: deploy
+
+# Also opt each application's SQLite database into backups in its deploy.yaml:
+# environments:
+#   prod:
+#     server: app1
+#     database:
+#       driver: sqlite
+#       source: data/app.db
+#       backup:
+#         enabled: true
+# Merge this into the application's existing configuration, then deploy it.
+# Selecting app1/app2 above does not opt every database or file into backups.
+# The web overview needs no YAML block: deploy workers web pi, on the Pi.
+# With monitoring enrolled, the shared gateway delivery contract stays fixed.
+# Edit one supported policy family at a time; see docs/plans/first-release.md.

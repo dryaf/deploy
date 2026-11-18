@@ -37,22 +37,16 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 			break
 		}
 		for _, field := range missing {
-			label := field + " (target file path, local:PATH, or new for hidden input)"
-			if field == "notification_worker.providers.telegram.bot_name" {
-				label = "Telegram bot username (without @)"
-			}
-			if field == "notification_worker.providers" {
-				label = "Notification providers (telegram, signal, or telegram,signal)"
-			}
-			if field == "backup_worker.sources" {
-				label = "Backup source server aliases (comma separated)"
-			}
-			if strings.HasSuffix(field, "routes.alerts.primary") {
-				label = "Primary notification provider (telegram or signal)"
+			label, help := configurationQuestion(field)
+			if help != "" {
+				fmt.Fprintln(c.Err, help)
 			}
 			answer, askErr := prompt.Ask(ctx, label, false)
 			if askErr != nil {
 				return askErr
+			}
+			if answer == "" && credentialName(field) != field {
+				answer = "new"
 			}
 			if answer == "" {
 				return fmt.Errorf("%s: a value is required", field)
@@ -60,7 +54,7 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 			keys := strings.Split(field, ".")
 			var value any = answer
 			switch field {
-			case "notification_worker.providers", "backup_worker.sources":
+			case "notification_worker.providers", "backup_worker.sources", "monitor_worker.targets":
 				values := strings.Split(answer, ",")
 				for i := range values {
 					values[i] = strings.TrimSpace(values[i])
@@ -86,9 +80,21 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 					if e.Mode&0200 == 0 {
 						return fmt.Errorf("save a writable inventory before staging new credentials")
 					}
-					secret, secretErr := prompt.Ask(ctx, "Private "+field, true)
-					if secretErr != nil {
-						return secretErr
+					var secret string
+					for {
+						var secretErr error
+						secret, secretErr = prompt.Ask(ctx, "Enter "+credentialName(field)+" (hidden)", true)
+						if secretErr != nil {
+							return secretErr
+						}
+						if strings.HasSuffix(field, "signal.recipient_file") && strings.TrimSpace(secret) == "" {
+							secret = "self"
+						}
+						if err := validateConfigurationValue(field, secret); err != nil {
+							fmt.Fprintln(c.Err, "Enter self, an international +country-code phone number, or an approved ACI UUID. Signal usernames are not supported.")
+							continue
+						}
+						break
 					}
 					staged, stageErr := StageCredentialInput(e.File, v.Server, keys[len(keys)-2], keys[len(keys)-1], []byte(secret))
 					if stageErr != nil {

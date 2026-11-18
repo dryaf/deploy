@@ -28,6 +28,7 @@ type SetupSourceTarget struct {
 }
 
 type SetupObservation struct {
+	Overview                 *SetupOverview      `json:"-"` // Private read-only UI projection; never runtime/admission input.
 	SourceTargets            []SetupSourceTarget `json:"-"` // Private planning input; addresses are not status output.
 	Paths                    *InstallationPaths  `json:"-"` // Private resolved-layout comparison input.
 	HelperSHA256             string              `json:"-"` // Private local planning input, not user-facing output.
@@ -100,7 +101,7 @@ func inspectSetupLocked(ctx context.Context, root *safefs.Directory, home string
 	return inspectSetupForReviewLocked(ctx, root, home, false)
 }
 
-func inspectSetupForReviewLocked(ctx context.Context, root *safefs.Directory, home string, legacyReview bool) (SetupObservation, error) {
+func inspectSetupForReviewLocked(ctx context.Context, root *safefs.Directory, home string, legacyReview bool, overview ...bool) (SetupObservation, error) {
 	var observed SetupObservation
 	var err error
 	var j WorkerSetupJournal
@@ -479,6 +480,12 @@ func inspectSetupForReviewLocked(ctx context.Context, root *safefs.Directory, ho
 		observed.ActivationPending = !activation.Complete
 	} else if e != sql.ErrNoRows {
 		return observed, e
+	}
+	if len(overview) > 0 && overview[0] {
+		observed.Overview, err = readSetupOverview(ctx, tx, control, c.Policy.Freshness)
+		if err != nil {
+			return observed, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return observed, err

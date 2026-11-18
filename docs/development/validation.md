@@ -4,6 +4,331 @@ This page preserves the latest useful verification boundary from the retired
 progress journals. It is not a continuously running test report. Current work is
 tracked in the [roadmap](../roadmap.md).
 
+## README, examples and grouped CLI help (2026-11-18)
+
+The README and getting-started guide now share the supported Pi/two-server
+Signal/backup/monitoring example and the web workflow. The worker example index
+separates the minimal guided inventory from the annotated reference and optional
+preview profiles. Documentation sample tests parse both example files and both
+copyable inventories through the real configuration loader, checking defaults,
+no implicit pruning and the real shared gateway relationship.
+
+The root help groups tasks, worker help lists operations in workflow order, and
+specialist forms remain available under `deploy help advanced`. Actual CLI tests
+verify every help topic without an inventory or external commands. Web help now
+exits successfully. The two named sample/CLI checks are mandatory in the updated
+38-scenario core/race auditor.
+
+Final CLI/config/web regular checks pass, together with CLI/config race checks
+and combined setup/web help regression race (1.368s). Both exact rebuilt packaged
+operating workflows pass regular (83.342s). Actual binary smoke checks exercise
+all help topics, both YAML validations and both guided previews with
+`PATH=/nonexistent`; no SSH/provider/external command is needed. Fourteen auditor
+and nine packaging tests, module-wide vet and documentation/example links
+pass. Matching helpers/operators and offline images are rebuilt; clean-store
+loads, absent-digest refusal, the amd64 runtime/ownership probe (cgroups disabled)
+and read-only/corrupted-artifact verification pass.
+
+The preceding dashboard archive remains unchanged under
+`dist/workspaces/pi-server-before-doc-polish-20261118/`, SHA256
+`218bdf9b86974d9cd65053a77b46fcc0166bbbc8a519b6dfdabf43cab9b576fe`.
+
+Evidence is under `dist/workspaces/docs-cli-polish-20261118/`. Exact current
+artifacts and scoped checks versus retained baseline are in the kit's
+`EVIDENCE.json`. Web assets and native Signal artifacts are unchanged; browser
+and SDK/FFI evidence is reused. Real Pi/provider/source-impact/reboot/restore
+qualification and prior unpassed extended stress remain separate.
+
+## Read-only web overview (2026-11-18)
+
+The matching kit includes the Pi-local read-only dashboard. Its UI and projection
+reuse existing domain inspection and introduce no persisted worker format or web
+configuration authority. Five additional regression scenarios are mandatory in
+the core/race auditor. Evidence is under `dist/workspaces/worker-web-20261118/`;
+the sealed kit's `EVIDENCE.json` distinguishes current checks and baseline reuse.
+
+Actual Chromium DOM checks pass at desktop/mobile sizes: no horizontal page
+overflow at 390px, no script interpretation of record text, no filled meter for
+missing values, and no green current state from stale/future/disconnected evidence.
+Viewport screenshots use synthetic fixtures only. A full-page screenshot showed
+a headless compositor capture artifact; stable viewport captures were checked
+instead. No browser result supplies real Pi/provider/restore qualification.
+
+Final regular web/monitor/config/CLI tests pass, together with all coordinator
+non-CLI tests (50.619s), backup overview/status race checks (1.182s), final web
+HTTP/cache race checks (1.019s) and final web/setup/monitor controller race checks
+(2.140s). The unchanged monitor package's race result was cached; earlier complete
+monitor race evidence remains in the retained baseline. Module-wide vet, fourteen
+auditor tests, packaging tests and documentation/reference checks pass.
+Both rebuilt images load/resolve in a fresh offline store and refuse absent
+digests. The native amd64 runtime/ownership probe passes with cgroups disabled;
+read-only kit verification and corrupt ARM64 artifact refusal pass.
+
+Both exact packaged operating workflows pass under race (186.736s), including
+the real combined web projection while the monitor writer lease is held, unchanged
+monitor control/receipt cursor, private-input exclusion, source retirement and
+interrupted public uninstall recovery. The core/race audits require 36 named
+scenarios; passing inputs combine retained baseline coverage with the current
+scoped checks. Other old CLI and installer/runtime/native SDK matrices were not
+freshly rerun for this addition.
+
+| Overview candidate artifact | SHA256 / OCI manifest digest |
+| --- | --- |
+| amd64 helper/operator | `961a8010f63175216c2c1d4f92dff2b5a4b8219cb4891704ed6242eeec449f34` |
+| amd64 backup image | `276b3eea65eed7c055be161861346fceb0613af383b99c2f1b3feb1fffc5d19b` |
+| arm64 helper/operator | `ab8d3861d70adf1d2c44be45278185aa389e1cc0001e0ff630d5e4a292946fda` |
+| arm64 backup image | `6c1db5ae45c5cf7864b7327bea61c7f8dc50798d418b287f07b84d56008599d4` |
+
+The prior candidate is retained unchanged under
+`dist/workspaces/pi-server-before-web-20261118/`, archive SHA256
+`dde95ac5e359154b85475c2aed81a4e0d38d6efe049476f95dfcbea9c6e3bbe1`.
+Native Signal artifacts and frozen backup runtime layers are reused unchanged.
+
+## Second monitoring review fixes (2026-11-18)
+
+Concurrent inspection, guided monitoring resume and interrupted public uninstall
+are fixed. Runtime validation now leaves the caller's nested maps unchanged;
+this was exposed by the new inspection race test. Its original failed stream is
+retained as `monitor-validation-race-found.jsonl` in
+`dist/workspaces/monitor-ux-fixes-20261118/`; it is not passing gate evidence.
+Five new named regressions are mandatory, alongside the previous nine monitoring
+review regressions. The kit's `EVIDENCE.json` identifies exact final source,
+artifacts, passing follow-ups and retained baseline coverage. Real Pi/provider,
+manager/cgroup/reboot/source-impact/restore tests remain operator gates. Previous
+extended stress deadline failures remain unpassed.
+
+Final-source monitor regular/race checks pass (3.542s / 47.993s), as do the
+complete coordinator non-CLI regular suite (61.548s) and final monitoring/setup
+controller race follow-up (2.311s). The complete coordinator non-CLI race run
+passes (393.255s); it began before the immutable-validation correction, which is
+covered by the final monitor/controller follow-ups. Module-wide vet, thirteen auditor tests, nine
+image-kit tests and documentation/reference checks pass. Both exported images
+load and resolve in a clean offline store; absent digests are refused. The native
+amd64 runtime/ownership probe passes with cgroups disabled. The complete read-only
+kit verifies without writes and rejects an altered ARM64 Signal artifact.
+
+Both exact packaged operating CLI workflows pass under race (186.703s),
+including public/local inspection while the writer lease is held, source-key
+retirement, inventory-alias removal, injected manager-reload failure after unit
+deletion, public uninstall recovery and repeated uninstall. The initial assertion
+failure retained an old decoded map; `packaged-uninstall-assertion-found.jsonl`
+retains that failed attempt, followed by the passing corrected fixture with all
+original deadlines. The core/race auditor requires 31 named scenarios, including
+all fourteen monitoring review regressions. Passing gate inputs combine the
+retained baseline with these scoped follow-ups; old installer/runtime/native SDK
+and the other old CLI cases were not freshly rerun for this fix.
+
+| Current artifact | SHA256 / OCI manifest digest |
+| --- | --- |
+| amd64 helper/operator | `076e75488b26dff3ab44e503510c3b84e070d1d628ad8f77ac9d3c3758ac19c6` |
+| ARM64 helper/operator | `9258cacc1a6dd8d29dd258a9d62e1cb2f2bf65220ac87e56d7b3dfe40af97351` |
+| amd64 backup image | `a3189ee14bdf206ed102da456352df0bae41457828361591f6020f339841f0b7` |
+| ARM64 backup image | `88c9f24c7a8fb6acd10db929cd754c3182e0d5dd9fd3de499a33d4d2c4047677` |
+
+Native Signal artifacts and frozen backup runtime layers are reused unchanged.
+The preceding candidate archive remains unchanged under
+`dist/workspaces/pi-server-before-ux-fixes-20261118/`, SHA256
+`59a71c008c7852be0a63f029daf7c255f42606d73265d90e31d9c5e689c8528b`.
+
+## Critical monitoring review fixes (2026-11-18)
+
+The four reproduced findings are fixed: saturated-outbox recovery, guarded expiry
+versus status freshness, completed source retirement and physical history byte
+limits. The rebuilt `dist/pi-server-candidate/` supersedes the held 2026-11-17 kit.
+See [the handoff](pi-server-handoff.md) and `EVIDENCE.json` for exact current source,
+artifact identities, baseline reuse and final checks.
+
+Evidence: `dist/workspaces/monitor-review-fixes-20261118/`.
+
+- `monitor-final-race.jsonl` / `monitor-config-cli-regular.jsonl`: all monitor
+  regressions pass, including active/paused saturated queues, preserved replay
+  identities, missing/stale qualification evidence, record-byte saturation,
+  five-minute recovery/report horizons, expired recovery catch-up and populated
+  SQLite shrink/cancellation. Monitor regular/race: 2.893s / 43.419s.
+- `coordinator-final-regular.jsonl`: complete final-source non-CLI coordinator
+  coverage passes (59.711s). `coordinator-race.jsonl` passes the full non-CLI race
+  suite (344.969s); `monitor-controller-final-race.jsonl` covers final proof
+  inspection and rounded fractional freshness bounds (1.793s).
+- `operating-cli.jsonl`: both extended workflows pass regular (79.004s).
+  `packaged-operating-cli-race.jsonl`: both exact final packaged workflows pass
+  race (196.982s), including source retirement, removing its inventory alias,
+  subsequent apply and repeated uninstall. Providers/managers remain fixtures.
+- Nine named review regressions are mandatory in the updated core/race auditor.
+  Thirteen auditor and nine packaging tests pass, together with full-module vet
+  and documentation/reference checks. Gate evidence combines the retained
+  passing baseline with scoped follow-ups; it does not claim a fresh rerun of all
+  old CLI, installer/runtime or native SDK tests. Prior extended stress deadline
+  failures remain unpassed.
+- Matching static helpers/operators and offline images are rebuilt; native Signal
+  artifacts and backup runtime layers remain byte-identical. Fresh-store offline
+  loading, absent-digest refusal, the actual amd64 validator/sandbox/ownership
+  probe, and read-only/corrupted-artifact verification pass. Probe cgroups remain
+  disabled; native Pi and actual user-manager qualification are still pending.
+
+| Artifact | SHA256 / OCI manifest digest |
+| --- | --- |
+| amd64 helper/operator | `cad5a5dfbcc697d12df79ef48d37ba43314728cb9a1d1005769b187f5657cec2` |
+| ARM64 helper/operator | `87edd5394015f582979d9635d11e63806d073f799e98ea0da659aac0c997f9bd` |
+| amd64 backup image | `01c9bb078222b3e15f73d7a6a0e323d90bb4d4d631f67b1843909d18cdc4a113` |
+| ARM64 backup image | `093df4af1fc1ffa5e591835c38b677ab100dd582fc98624e5e8bcea432756d37` |
+
+The previous archive remains unchanged under
+`dist/workspaces/pi-server-before-review-fixes-20261118/` with SHA256
+`abd5325fb77fee850a34007c4693e571c19e9c30eacaecb142729be22e78d4d5`.
+All actual Pi/provider/production-source/reboot/restore observations remain
+operator-owned through [the live checklist](first-release-live.md).
+
+## Pi/server workflow verification (2026-11-17)
+
+The selected [Signal/monitoring workflow](../plans/signal-monitoring.md) is
+implemented and packaged in `dist/pi-server-candidate/` and its `.tar.gz`.
+Follow [the handoff](pi-server-handoff.md) and retain the adjacent archive
+checksum, internal `SHA256SUMS`, `SOURCE-INVENTORY.json` and `EVIDENCE.json`.
+Earlier frozen candidates remain unchanged and do not contain this workflow.
+
+Evidence under `dist/workspaces/signal-monitoring-evidence/` includes:
+
+- Complete regular coverage, assembled from complete package/batch invocations.
+  All 43 compiled CLI workflows pass; the current-source coordinator inventory
+  audit requires every test to finish. The original monolithic attempts reached
+  their total package limit and remain retained.
+- Bounded release race: 17 mandatory results; installer/runtime race: 55/50 named
+  cases; native fixed-profile recovery: all three required cases. The complete
+  final-source coordinator follow-up passes regular/race (59.895s / 393.497s).
+- `packaged-runtime-cli.log`: both exact packaged monitoring workflows pass
+  under race (141.445s), including failed phone discovery correction without a
+  new link, private self setup, shared-contract refusal, actual fixture-host
+  samples/history, explicit activation, relink/requalification and repeated
+  source key revocation. Synthetic providers cannot supply live qualification.
+- `native-race.log`, `arm64-emulated-results.json`, `native-abi.json`: native amd64
+  SDK/adapter race and FFI pass; ARM64 cross builds and offline emulated SDK,
+  adapter and FFI pass. Native artifacts require glibc 2.39+ and recorded runtime
+  libraries. Emulation does not qualify a real Pi.
+- `image-build.json`, `image-load.json`, `validator-runtime-profile.json`:
+  matching helpers over frozen runtime layers, both platform images loaded into
+  a new private store and resolved offline, missing digests refused; actual amd64
+  SQLite validator/sandbox/SSH/ownership probe passes. Cgroups were disabled for
+  this probe; it does not qualify an actual user manager or native ARM64.
+- `portable-checks.json`: actual read-only kit verification does not mutate files;
+  corrupted ARM64 Signal artifact is refused. Vet, docs/reference, nine image-kit,
+  twelve gate-auditor and six native-build script tests pass.
+- `final-software-inputs.json`, `final-setup-boundary-files.json`, final coverage
+  and gate audits identify follow-ups and actual passing streams. The source
+  snapshot includes immutable unpublished-recipient correction receipts and the
+  explicit multi-producer gateway migration boundary. All previous candidate
+  archive digests are independently rechecked.
+
+| Artifact | SHA256 / OCI manifest digest |
+| --- | --- |
+| amd64 helper/operator | `e6e742d43c4e40c5cc6237103c1d00a86078116747aaa4d1aeb4be5ad367b0f4` |
+| ARM64 helper/operator | `7404c2bedeb10aee8f78668c1f2d204512c5623a9438e6f28ca6e1535d29dcd8` |
+| amd64 backup image | `3e334dcfb284cc6cf53407d4d64b673a110e67e8e3cd5bd2370022d9c0053371` |
+| ARM64 backup image | `cc12cb2505de33bb25e7baaa05063ec3f4916e5145d3ddda62aa55df7953302f` |
+
+Extended whole-package command/recovery race and repeated/mixed recovery stress
+attempts hit deadlines and remain unpassed. Their original streams accompany the
+bounded release gate; they are not relabeled as passing. A native recovery fixture
+uses a five-minute context after its original two-minute attempt failed under
+concurrent race load. Production deadlines are unchanged. The regular coverage
+runner keeps every test and partitions long CLI work; the final scheduling
+follow-up uses four fixtures after the other heavy suites finish.
+
+Native Pi startup/ABI, real linking/discovery/relink/message visibility, actual
+manager/cgroups/mount/reboot, source load, independent worker heartbeat and isolated
+application restores remain with the operator through the
+[live checklist](first-release-live.md). No production host or live provider was
+contacted; no commit/publication or subagents.
+
+## Guided operator setup: 2026-11-17
+
+The [guided entry point](../workers/setup.md) adds combined setup/check/configure/
+status to the operator CLI, reusing the existing worker lifecycle. It adds no new
+persisted installation format. Missing-input questions default to hidden entry;
+Signal ACI validation happens before staging that new destination. Retention
+remains an explicit choice, and qualification is never inferred from setup.
+
+Evidence is under `dist/workspaces/worker-ux-evidence/`:
+
+- `regular-final.log`: all coordinator tests excluding `^TestWorkerCLI` pass (51.946s),
+  together with the complete root CLI suite (1.014s). The new tests cover offline
+  and unattended behavior, one-result JSON, aggregate read-only prerequisite
+  checks, cancellation, private values, explicit send/run/activation, unknown
+  outcomes, pending qualification, retention conflicts/read-only edits and the
+  unchanged ordinary target-facts representation. The final guard rejects an
+  independent worker pair before prompts, file edits or SSH.
+- `native-cli.log`: the selected compiled native Telegram/shared-backup/Signal-only
+  workflows pass (320.459s). The actual terminal guide inspects the native
+  gateway's canonical status without restart or identity replacement. Test SSH,
+  manager and providers are fixtures; no actual production host is used.
+- `focused-race-final.log`: new guide/configuration/qualification cases and actual CLI
+  dispatch pass with Go race instrumentation (1.359s / 2.655s).
+- `packaged-runtime-cli.log`: a second actual CLI/terminal fixture passes against
+  the exact previous packaged worker helper (33.910s). The retained overlay only
+  selects that fixture executable; production code is unchanged. This verifies
+  the operator update can retain existing runtime pins.
+- `launcher-cli.log`: the kit's architecture launcher forwards arguments and
+  supports symlink invocation. `vet.log`, `docs.log` and `image-kit-tests.log`
+  record full-module vet, documentation/reference and nine packaging tests.
+- `kit-preparation.json`: both new static operator builds and launcher, plus the
+  byte-identical preceding preview catalog/runtime artifacts. The new kit keeps
+  operator source separately from the exact original runtime source/evidence.
+
+Candidate: `dist/worker-setup-candidate/` and `.tar.gz`; use its `./deploy` launcher.
+The old Signal preview and frozen Telegram archives remain unchanged. Per-file
+checksums, source identity and archive verification accompany the handoff. This
+is scoped UX verification, not a rerun of the full module, all 41 compiled CLI
+workflows, audited core race matrix or extended preview stress. Pi/provider,
+actual manager/cgroup, resource, reboot and application restore checks remain
+the operator's [live gate](first-release-live.md).
+
+## Matching Signal preview candidate: 2026-11-17
+
+`dist/signal-preview-candidate/` and its `.tar.gz` contain both architectures'
+matching helpers, backup images and previously tested native Signal binaries.
+The [handoff](signal-preview-handoff.md) provides offline checks and the operator's
+remaining setup/live sequence. The earlier frozen Telegram kit is unchanged.
+
+Images add the new helper to the exact frozen runtime layers; no runtime package
+update or network build step occurred. Architecture-specific repository names
+avoid a collision found when an initial shared-name archive import hid the other
+architecture's reference. That attempt is diagnostic, not passing evidence.
+
+| Artifact | SHA256 / OCI manifest digest |
+| --- | --- |
+| amd64 helper | `42ad0aee87402e3117ca9cc4413fd2c0c2b8786dc862b54589424ddd1d5d6890` |
+| ARM64 helper | `0814f9f0d6fd6cf786201b625a0d3c69d39b2ac2800616599fb289815b943073` |
+| amd64 backup image | `6ad1633aa68804e0bbf28f16beeb43085dcc25303c37bc74e3e21a27ed68fb9a` |
+| ARM64 backup image | `8705a23d949ef216b1b0fd825328102dab418ffe1c3cd2aab3fc1e5033fb4a40` |
+
+Evidence is under `dist/workspaces/signal-preview-candidate-evidence/`:
+
+- `image-build.json` and `images-build.log`: exact parent/archive identities,
+  offline build commands and final image identities.
+- `image-load.json` and `image-checks.log`: both corrected archives load into a
+  new private store and resolve with networking disabled under the installer's
+  missing-image policy; absent digests are refused.
+- `validator-runtime-profile.json`: the final native amd64 image passes the
+  isolated SQLite validator, dropped-capability/no-new-privileges/read-only
+  profile, SSH user lookup and unchanged host ownership checks. Cgroups were
+  disabled for the probe; actual manager/cgroups and native Pi remain unqualified.
+- `helper-equivalence.json`: reproducible builds omit build-ID notes, while all
+  other allocated sections match the previously tested development executables.
+- `image-kit-tests.log`: nine tests pass. The verifier now checks declared
+  Signal/LED artifacts before export or verification, rejecting changed, missing,
+  symlinked, nonregular, empty/oversized and escaping inputs. Existing image/layer,
+  mixed-helper and read-only checks remain.
+- `bundle-tests.log` and `docs.log`: bundle/native artifact and documentation/
+  generated-reference checks pass. Real copied-kit read-only verification and
+  artifact-corruption refusal are recorded with the handoff evidence.
+
+Current Go/module/native source inputs match the earlier full regular and focused
+race evidence. Only packaging verification and documentation changed in this
+step; no new full regular, audited core-race or whole-module stress pass is claimed.
+The kit's source inventory, included evidence and checksums identify the final
+boundary. Native Signal artifacts retain the hashes recorded below. All live
+provider, native ARM64/resource, reboot and application restore results remain
+pending in [the live checklist](first-release-live.md).
+
 ## Native libsignal preview: 2026-11-15
 
 Fresh Signal setup selects the isolated Go/CGO transport described in

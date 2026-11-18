@@ -59,7 +59,7 @@ func ResolveTargetPath(value, home string) (string, error) {
 
 func ResolvePaths(kind string, desired config.WorkerPaths, f TargetFacts) (ResolvedPaths, error) {
 	p := ResolvedPaths{targetUID: f.UID}
-	if kind != "backup-worker" && kind != "notification-worker" {
+	if kind != "backup-worker" && kind != "notification-worker" && kind != "monitor-worker" {
 		return p, fmt.Errorf("unknown worker kind")
 	}
 	if f.OS != "linux" || (f.Arch != "amd64" && f.Arch != "arm64") || f.UID <= 0 || !config.UserPattern.MatchString(f.User) || !config.WorkerAbsolutePath(f.Home) {
@@ -113,7 +113,7 @@ func ResolvePaths(kind string, desired config.WorkerPaths, f TargetFacts) (Resol
 	}
 	if kind == "backup-worker" {
 		p.Archive = path.Join(p.Data, "archive")
-	} else {
+	} else if kind == "notification-worker" {
 		p.Socket = path.Join(p.State, "api.sock")
 		if len(p.Socket) >= 108 {
 			return p, fmt.Errorf("notification state path exceeds the Unix socket limit; set paths.state")

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dryaf/deploy/internal/backup"
+	"github.com/dryaf/deploy/internal/monitor"
 	"github.com/dryaf/deploy/internal/notification/install"
 )
 
@@ -80,11 +81,34 @@ func WorkerRuntimeFieldInventory() ([]RuntimeField, error) {
 			declared[path] = RuntimeField{path, group.source}
 		}
 	}
+	// Monitoring policy leaves have a one-to-one YAML mapping. Reuse the
+	// explicit public field inventory, so additions still require a declaration.
+	for _, group := range workerFieldGroups {
+		if !strings.HasPrefix(group.prefix, "monitor_worker.") {
+			continue
+		}
+		for _, name := range strings.Fields(group.fields) {
+			path := "monitor.policy." + strings.TrimPrefix(group.prefix, "monitor_worker.") + name
+			declared[path] = RuntimeField{path, "YAML " + group.prefix + name + "; normalized and target-resolved, with provider credentials owned by the gateway"}
+		}
+	}
+	for _, group := range []runtimeFieldGroup{
+		{"monitor.", "version helper_sha256", "Generated runtime version and verified executable digest"},
+		{"monitor.remotes.*.", "host port user", "Referenced inventory endpoint; strict SSH host-key verification"},
+		{"monitor.remotes.*.", "key_file known_hosts_file policy_hash", "Generated separate forced-command key, pinned host trust and exact source observation policy"},
+		{"monitor.gateway.", "root manifest_hash socket identity.worker identity.recovery route", "Canonical same-host gateway identity, manifest, socket and approved route; real reserved producer"},
+		{"monitor.", "header_hashes.*", "Exact hashes of private immutable HTTP header inputs; never included in history"},
+	} {
+		for _, name := range strings.Fields(group.fields) {
+			path := group.prefix + name
+			declared[path] = RuntimeField{path, group.source}
+		}
+	}
 	var result []RuntimeField
 	for _, root := range []struct {
 		prefix string
 		t      reflect.Type
-	}{{"backup.", reflect.TypeOf(backup.WorkerInstallation{})}, {"notification.", reflect.TypeOf(install.Runtime{})}} {
+	}{{"backup.", reflect.TypeOf(backup.WorkerInstallation{})}, {"notification.", reflect.TypeOf(install.Runtime{})}, {"monitor.", reflect.TypeOf(monitor.Runtime{})}} {
 		fields, err := taggedLeafFields(root.t, "json")
 		if err != nil {
 			return nil, err

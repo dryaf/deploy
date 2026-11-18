@@ -288,6 +288,20 @@ servers:
 			t.Fatal("unchanged action restarted native service", action)
 		}
 	}
+	if !adopting {
+		guided := runSetupGuideThroughTerminal(t, binary, filepath.Join(dir, "server.yaml"))
+		if !strings.Contains(guided, "Worker setup for manager") || !strings.Contains(guided, "waiting_for_producers") || strings.Contains(guided, "synthetic-e2e-token") {
+			t.Fatal("guide did not show the actual canonical service state privately", guided)
+		}
+		p, n := manager()
+		if p != pid || n != starts {
+			t.Fatal("guided status restarted native service")
+		}
+		current, err := os.ReadFile(identityPath)
+		if err != nil || string(current) != string(reservedIdentity) {
+			t.Fatal("guided status changed worker identity", err)
+		}
+	}
 	policy(true, 101)
 	if got := run("apply", true); got.Code != "ok" {
 		t.Fatal("limits", got)

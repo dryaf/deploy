@@ -31,6 +31,7 @@ import("fmt";"os";"slices";"path/filepath")
 func main(){
  if slices.Contains(os.Args,"--version"){fmt.Println("deploy-signal-native libsignal-0.96.4-v1");return}
  if slices.Contains(os.Args,"listAccounts"){fmt.Print(`+"`"+`[{"number":"+10000000000","aci":"11111111-1111-4111-8111-111111111111"}]`+"`"+`);return}
+ if slices.Contains(os.Args,"resolveRecipient"){if _,e:=os.Stat(filepath.Join(os.Getenv("HOME"),"fixture-discovery-fail"));e==nil{os.Exit(10)};fmt.Print(`+"`"+`{"aci":"11111111-1111-4111-8111-111111111111"}`+"`"+`);return}
  if !slices.Contains(os.Args,"link"){os.Exit(7)}
  f,e:=os.OpenFile(filepath.Join(os.Getenv("HOME"),"fixture-link-count"),os.O_CREATE|os.O_WRONLY|os.O_APPEND,0600);if e!=nil{os.Exit(8)};f.Write([]byte("1"));f.Close();fmt.Println("private-synthetic-link-uri")
  if _,e:=os.Stat(filepath.Join(os.Getenv("HOME"),"fixture-fail"));e==nil{os.Exit(9)}

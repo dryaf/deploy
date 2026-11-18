@@ -336,12 +336,16 @@ func readRetainedSignalInputs(r ControlRequest, paths ResolvedPaths, before conf
 	if selected.Version != 1 || selected.Operation != journal.Children[0].Operation || selected.Paths != originalPaths || selected.DesiredHash != journal.Pins.DesiredHash || selected.HelperHash != journal.Pins.Artifacts["helper"] || selected.CLIHash != r.SignalSHA256 {
 		return install.FreshSignalSpec{}, "", fmt.Errorf("Signal input authority differs from selected native service")
 	}
+	recipientHash, selector, e := retainedSignalRecipient(child, selected)
+	if e != nil {
+		return install.FreshSignalSpec{}, "", e
+	}
 	for field, path := range map[string]string{"signal_account": resolved.AccountFile, "signal_recipient": resolved.RecipientFile} {
 		value, e := ReadCredentialInput(path)
 		if e != nil {
 			return install.FreshSignalSpec{}, "", e
 		}
-		if supplied, ok := r.Inputs[field]; ok && inputDigest(supplied) != inputDigest(value) {
+		if supplied, ok := r.Inputs[field]; ok && inputDigest(supplied) != inputDigest(value) && !(field == "signal_recipient" && selector != nil && inputDigest(supplied) == selected.RecipientHash && inputDigest(value) == recipientHash) {
 			return install.FreshSignalSpec{}, "", fmt.Errorf("Signal input changed during policy update")
 		}
 		secrets[field] = value
@@ -354,7 +358,7 @@ func readRetainedSignalInputs(r ControlRequest, paths ResolvedPaths, before conf
 		}
 		originalSecrets[field] = value
 	}
-	if selected.AccountHash != inputDigest(originalSecrets["signal_account"]) || selected.RecipientHash != inputDigest(originalSecrets["signal_recipient"]) {
+	if selected.AccountHash != inputDigest(originalSecrets["signal_account"]) || recipientHash != inputDigest(originalSecrets["signal_recipient"]) {
 		return install.FreshSignalSpec{}, "", fmt.Errorf("Signal input authority changed")
 	}
 	original := r
@@ -365,7 +369,7 @@ func readRetainedSignalInputs(r ControlRequest, paths ResolvedPaths, before conf
 	if e != nil {
 		return install.FreshSignalSpec{}, "", e
 	}
-	if originalPaths != resolved || inputDigest(secrets["signal_recipient"]) != selected.RecipientHash || inputDigest(secrets["signal_account"]) != selected.AccountHash {
+	if originalPaths != resolved || inputDigest(secrets["signal_recipient"]) != recipientHash || inputDigest(secrets["signal_account"]) != selected.AccountHash {
 		proposal, err := install.ReviewFreshSignalDelivery(context.Background(), resolved.Service, resolved.AccountFile, resolved.RecipientFile, inputDigest(secrets["signal_account"]), inputDigest(secrets["signal_recipient"]))
 		if err != nil || proposal == nil {
 			return install.FreshSignalSpec{}, "", fmt.Errorf("Signal delivery reference review unavailable: %v", err)

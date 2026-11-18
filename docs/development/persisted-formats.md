@@ -1,6 +1,6 @@
 # Persisted format compatibility ledger
 
-Audit date: 2026-11-14. The operator confirmed that development builds have created
+Audit updated: 2026-11-17. The operator confirmed that development builds have created
 **only disposable fixtures**; there are no retained installations or snapshots to
 preserve. Local Git has no release tags and the existing bundle/validation records
 describe development artifacts. This is not evidence of a published release.
@@ -25,7 +25,15 @@ that establishes the first supported compatibility baseline.
 | Databases | Backup state schema 1; notification schema 10 with explicit managed migration | Backup and notification stores | Database schema is distinct from operation kind |
 | Recovery/snapshots | Typed checkpoint, publication, handoff, provider and command recovery records | Domain recovery implementations | Fixed-profile recovery remains required; no receipt normalization |
 | Catalog and helper control | Catalog/control version 1; explicit helper capability probes | `internal/workerctl`, installed helpers | Existing catalog encoding retained; core completeness is a separate packaging policy |
-| Native Signal account | `libsignal-v1/`, SDK SQLite schema 1, private key and separate started/completed link markers; backend pin `libsignal-0.96.4-v1` | Separate `deploy-signal-native` child; outer account/link/service authority remains in Deploy | Fresh preview only; never import signal-cli state or normalize historical receipts |
+| Monitor authority | Version-1 reservation, immutable initialization intent/proof, atomic control state, subject revision/incarnation tombstones, contiguous message sequence and durable latest snapshot/outbox | `internal/monitor`; incident/queue identity is independent of history | Fresh supported enrollment only; missing authority fails closed; policy updates preserve incidents/intent and require fresh observations |
+| Monitor backpressure | Optional fresh qualification-eligibility timestamps and observation counters in the control record; current snapshot remains unknown while queued intent is full | `internal/monitor`; no new incident or message identity is admitted during backpressure | Preserve recorded incident/message identities; retain byte headroom for observations/receipts; no healthy claim or inferred recovery |
+| Monitor samples | Private SQLite schema 1, separately capped/pruned; samples include runtime revision | `internal/monitor/history.go`; expendable metrics | Never used to recover incident/outbox authority; read queries cannot initialize absent history |
+| Monitor enrollment/install | Source before/after receipt intents, forced-key receipts and version-1 target preparation/runtime revisions | `internal/workerctl/monitor*.go`; source owns authorized key, Pi owns producer and service | Preserve old receipts, source revocations and immutable artifacts across updates; no auto-adoption/reset |
+| Monitor access retirement | Per-enrollment key grant, immutable source revocation receipt, Pi completion archive and latest per-alias receipt hash | Source and Pi coordinators; active/pending key map excludes completed revocations | Persist proof before dropping the pending key; same receipt resumes after lost reply; a new grant fences old receipts on reinstall; missing completed proof blocks lifecycle operations |
+| Signal recipient resolution | Private version-1 original selector bytes/hash, account/native/link pins and resolved ACI | Signal child setup coordinator | Resolve once during setup; runtime remains ACI-only; no automatic contact rediscovery on resume |
+| Unpublished Signal recipient correction | Immutable before/after setup pins keyed by their receipt hash, written before replacing the current input pins | Signal child setup coordinator under its operation lock | Only before any recipient resolution/file, inbox or service exists; all account/artifact/path/operation pins remain fixed; retries retain the same linked device |
+| Signal relink | Version-1 outer review/session control and per-operation child journal; archived previous native directory | Account/service owner and native child; expected original account identity | Explicit reviewed operation; started unknown attempt is not repeated; completed session invalidates old qualification |
+| Native Signal account | `libsignal-v1/`, SDK SQLite schema 1, private key and separate started/completed link markers; backend pin `libsignal-0.96.4-v1` | Separate `deploy-signal-native` child; outer account/link/service authority remains in Deploy | Fresh native enrollment and explicit reviewed same-account relink only; never import signal-cli state or normalize historical receipts |
 
 This is a family-level ledger, not a claim that every nested record has one
 schema. The source inventory/evidence manifest identifies the exact candidate.

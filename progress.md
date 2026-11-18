@@ -1,5 +1,258 @@
 # Progress checkpoint
 
+## README, YAML and CLI entry-point polish (2026-11-18)
+
+The README now describes the supported Pi/backup/monitor/Signal/web workflow and
+uses one coherent Pi/two-server inventory with the getting-started guide. The
+minimal inventory is explicitly a complete guided bootstrap; private inputs and
+retention stay in the wizard, while application database opt-in is explained as
+an addition to each application's existing deploy.yaml. A new worker example
+index distinguishes minimal, annotated supported and advanced/preview examples.
+
+The annotated Pi/server reference makes timing, thresholds/history and shared
+routing explicit; optional probes and pruning stay commented until deliberately
+selected. The root CLI groups everyday tasks; each worker has an offline command
+guide and specialist forms move to `deploy help advanced`. Web help exits
+successfully without inspecting an account or inventory.
+
+Actual CLI tests exercise the offline help topics. Configuration tests load both
+example files and the copyable inventories in README/getting-started, checking
+the documented defaults and shared consumers. The release auditor requires these
+two regressions, bringing its core/race scenarios to 38. CLI/config regular and
+race, offline actual-binary help/validation/previews and both exact packaged
+operating workflows (regular, 83.342s) pass. Evidence and the matching
+kit boundary are recorded in validation; operator live gates remain pending.
+
+## Read-only web overview for live tests (2026-11-18)
+
+`deploy workers web SERVER` runs on the Pi as the worker user, serving a bundled
+responsive dashboard on loopback port 8787. It reuses the selected inventory,
+canonical read-only worker inspection, monitoring samples and gateway inspection.
+Browser requests read a bounded cache. No provider/source calls, linking,
+qualification, job execution, cursor acknowledgement or policy writes are exposed.
+The page distinguishes stale/missing/future/disconnected evidence, excludes
+private inputs/raw errors, and marks incomplete receipt/queue inspection.
+
+Browser checks use explicitly synthetic data and cover desktop/mobile overflow,
+text-only record rendering, unknown meters and stale/disconnected states. A meter
+display bug found by rendering was corrected before packaging. Five new named
+regressions are mandatory in the core/race gate; both compiled provider workflows
+also inspect the actual combined worker projection while the monitor writer lease
+is held. Both exact packaged workflows pass under race (186.736s). Final web
+HTTP/cache race, backup overview/status race, all coordinator non-CLI regular
+tests and final web/setup/monitor controller race pass. Evidence is under
+`dist/workspaces/worker-web-20261118/`.
+
+Follow [web overview](docs/workers/web-overview.md) and the current handoff.
+Production qualification remains with the operator; this page is an observation
+tool rather than a new source of qualification or recovery authority.
+
+## Fixed: second monitoring review findings (2026-11-18)
+
+Status/history now read validated committed snapshots during collection or
+delivery without acquiring the writer lease. Readers cannot mutate control or
+history, missing/damaged authority still blocks inspection, and runtime validation
+copies nested policy maps before normalizing. The new concurrent inspection test
+exposed the old validation mutation; that failed race stream is retained alongside
+the final verification in `dist/workspaces/monitor-ux-fixes-20261118/`.
+
+Guided resume now uses the same monitoring coordinator as initial staging for
+monitoring-only and shared installations. Public uninstall recognizes the durable
+removal phase and reaches recovery after unit deletion or failed manager reload;
+completed revocations and retained incident/outbox authority remain intact.
+Five new named regressions join the previous nine in the core/race auditor. Both exact packaged operating
+CLI workflows pass under race (186.703s), including concurrent public/local
+inspection and an actual failed reload after unit deletion followed by successful
+public recovery. Final monitor race, full coordinator regular/race and final
+controller follow-up pass; current evidence distinguishes the source boundary
+and retained baseline.
+
+The matching candidate and exact check results are recorded in
+[validation](docs/development/validation.md) and the
+[handoff](docs/development/pi-server-handoff.md). Earlier candidates are retained
+unchanged. Live Pi/provider/reboot/source-impact/restore qualification and the
+previously unpassed extended stress runs remain open.
+
+## Fixed: critical monitoring review findings (2026-11-18)
+
+All four reviewed defects are fixed. Saturated frame/record budgets now preserve
+immutable queued events while recording real observations and unknown backpressure
+status. Debounced observation eligibility permits explicit paused-queue
+qualification without inventing health or clearing an incident. Collection and
+sample history continue; incident decisions wait for space, and normal processing
+resumes after the original queue drains. Guarded recovery/catch-up expiry is capped
+at five minutes independently of status freshness; expired recoveries still request
+current catch-up, and fractional gateway evidence bounds round up.
+
+Source revocation now returns a durable source receipt which the Pi archives before
+removing the active/pending key. Completed retired hosts may leave the inventory.
+New grant identities fence old revocations on reinstall; revoked grants cannot be
+reused while completion is pending. Missing completed proof blocks lifecycle work.
+Lowering history byte limits evicts oldest samples and physically shrinks storage
+before the policy commits. Cancellation preserves incident/outbox authority and
+the old policy; only expendable samples may be lost during interrupted shrinking.
+
+Evidence: `dist/workspaces/monitor-review-fixes-20261118/`. Final monitor regular/race
+checks pass (2.893s / 43.419s), the final full coordinator non-CLI regular run passes
+(59.711s), and the complete coordinator non-CLI race run passes (344.969s), with a
+final monitor-controller race follow-up covering proof inspection and fractional
+bounds (1.793s). Both extended operating CLI fixtures pass regular (79.004s), and
+both exact final packaged workflows pass under race (196.982s), including actual
+restricted-key retirement, inventory-alias removal, subsequent apply and repeated
+uninstall. Nine named review regressions are mandatory in the updated release
+auditor; thirteen auditor and nine packaging tests, vet and docs/reference checks
+pass. The gate combines retained actual baseline streams with these scoped
+follow-ups; the other old CLI, installer/runtime and native SDK matrices were not
+rerun for this monitor-only fix. Earlier extended stress timeouts remain unpassed.
+
+The rebuilt matching kit is `dist/pi-server-candidate/` and its `.tar.gz`, with
+exact source/evidence inventories and checksums. Signal native binaries and frozen
+backup runtime layers are reused unchanged; helpers/operators and embedded image
+helpers are rebuilt together. The previous reviewed kit is held byte-for-byte at
+`dist/workspaces/pi-server-before-review-fixes-20261118/`; do not use it for live
+qualification. Follow the [current handoff](docs/development/pi-server-handoff.md).
+The operator's real Pi/provider/reboot/source-impact/restore observations remain
+pending. No live provider or production host was contacted, and no commit or
+publication was made.
+
+## Implemented and packaged: complete Pi/server operating workflow (2026-11-17)
+
+The selected workflow is implemented: one rootless Pi running backup, monitoring
+and one local notification gateway, with a few application servers. Signal adds
+private QR linking, self/phone/ACI recipients, proper Note-to-Self transport,
+reviewed same-account relink/initial-link repair and session-bound qualification.
+Failed setup-only phone discovery can correct the unpublished recipient without
+linking a second device; account, artifact and published-recipient authority stay
+pinned. Monitoring adds Pi/remote uptime and host resources, HTTP and literal
+service/container/file/SQLite-size probes, independent incidents/reminders/recovery,
+durable replay/receipts, bounded separate history, restricted source keys and
+owned service install/update/qualification/activation/removal. Guided setup covers
+the complete worker set.
+
+Probe/threshold/history updates retain backup and gateway ownership. A gateway
+shared with monitoring rejects unsupported provider/route/cadence/freshness/activity
+changes before gateway/backup effects. Multi-producer migration, general combined
+Signal/monitor disaster recovery, Signal commands/groups/attachments, anomaly
+detection and OTLP remain deferred. The [monitoring](docs/workers/monitoring.md),
+[Signal](docs/workers/signal.md), [scope](docs/plans/first-release.md) and
+[live gate](docs/development/first-release-live.md) agree on these boundaries.
+
+Software evidence is under `dist/workspaces/signal-monitoring-evidence/`:
+all regular tests complete, including all 43 compiled CLI workflows and the
+coordinator test inventory, with complete installer and final-source follow-up
+runs. Core race passes all 17 mandatory results; installer/runtime race passes
+55/50 named results; all three native fixed-profile recovery checks pass.
+The complete final-source coordinator follow-up passes regular/race (59.895s /
+393.497s). Both exact packaged monitoring workflows pass under race (141.445s),
+including failed phone discovery correction, retained linking, actual fixture-host
+observations, relink/requalification, history update and repeated source revocation.
+Native amd64 SDK/adapter race/FFI and ARM64 offline emulated SDK/adapter/FFI checks
+pass. Vet, documentation/reference, packaging and gate-auditor checks pass.
+
+The regular gate combines actual complete package/batch invocations with a
+current-source test inventory audit; it is not a successful monolithic rerun.
+Earlier monolithic runs hit their package limit. Extended whole-package race and
+repeated/mixed recovery stress attempts also hit deadlines and remain unpassed;
+their original streams are retained separately. The bounded release race gate
+excludes those deferred stress cases. A native recovery fixture uses a five-minute
+context after its original two-minute attempt failed under concurrent race load;
+no production deadline was enlarged.
+
+`dist/pi-server-candidate/` and its `.tar.gz` contain matching amd64/ARM64 static
+operators/helpers, native Signal binaries and offline backup OCI archives, with
+exact source/evidence inventories and checksums. Both images load into a fresh
+private store, resolve offline and refuse absent digests. The actual amd64
+SQLite/sandbox/SSH/ownership probe passes with cgroups disabled. Read-only kit
+verification and corruption refusal pass. All three previous frozen candidate
+archives retain their original checksums. Follow the
+[handoff](docs/development/pi-server-handoff.md), using the adjacent archive
+`.sha256` and the kit's `SHA256SUMS`/`EVIDENCE.json`.
+
+The operator retains native Pi ABI/runtime, real Signal delivery/linking/relinking,
+actual manager/cgroups/mount/reboot, source impact, independent heartbeat and
+application restore observations. ARM64 emulation and synthetic providers do not
+satisfy those gates. No commit, publication, live provider access or subagents.
+
+## Implemented: guided operator setup (2026-11-17)
+
+`deploy workers setup SERVER` now presents one step at a time over the existing
+worker commands. `list`, `status`, `resume` and `done` retain direct access to the
+current lifecycle. Sending a diagnostic, requesting a manual backup and enabling
+schedules require explicit `send`, `backup` and `activate` input. Pending
+qualification stops the guide; uncertain diagnostic outcomes stop for review.
+The guide adds no installation journal, automatic qualification or new admission.
+It refuses a pair of independent workers before prompts or remote effects; those
+use their individual commands.
+
+`deploy workers check SERVER` collects worker/source SSH, platform, user-manager,
+lingering, tools, Quadlet, in-memory SQLite `-nofollow`, local private input and
+artifact issues without staging helpers or touching application databases.
+`configure` and `status` combine the existing per-worker entry points. Credential
+questions use plain names and default to hidden entry; Signal explains its ACI
+requirement before linking and validates a newly entered destination before
+staging it. Qualification checks have explanations. A separate explicit retention
+choice keeps the existing default of no pruning and preserves configured policy.
+
+The [setup guide](docs/workers/setup.md), getting-started path and host runbook
+now distinguish the current native backend from legacy Signal instructions.
+The kit's `./deploy` launcher selects amd64/ARM64 and preserves adjacent catalog
+discovery, including invocation through a symlink.
+
+Coordinator regressions excluding the long compiled worker-CLI matrix and the
+full root CLI tests pass (51.946s / 1.014s). Selected actual compiled CLI fixtures
+for native Telegram, shared backups and Signal-only workflow pass (320.459s),
+including the new terminal guide reading canonical state without restarting or
+changing identity. Focused UX/configuration/qualification race checks pass
+(1.359s / 2.655s); full-module vet, launcher, docs/reference and packaging checks
+pass. An additional isolated fixture overlay selects the exact previous packaged
+runtime helper: the new operator/guide remains interoperable (33.910s). The overlay
+changes fixture helper selection only, and is retained with the evidence.
+
+`dist/worker-setup-candidate/` and its archive ship the new static operator CLI
+and launcher with the previous preview's byte-identical runtime catalog, helpers,
+images and native Signal binaries. Operator source is under `source/`; original
+runtime source/evidence remains under `runtime-source/` and `runtime-evidence/`.
+No runtime replacement is needed for this UX update. The old Signal preview and
+frozen Telegram candidates remain unchanged. Evidence is under
+`dist/workspaces/worker-ux-evidence/`. No new full-module/core-race or real provider,
+Pi, manager/cgroup or restore qualification is claimed. No commit/publication or
+subagents. Next: the operator's live observations through the guided flow.
+
+## Prepared: matching Signal preview candidate (2026-11-17)
+
+`dist/signal-preview-candidate/` and its `.tar.gz` now package matching static
+Deploy helpers, backup OCI archives and the pinned Go/CGO Signal artifacts for
+Linux amd64/ARM64. The frozen Telegram candidate is unchanged. Follow the
+[candidate handoff](docs/development/signal-preview-handoff.md) for checksum,
+native Pi loader/FFI, preload and staged setup instructions. Live tests remain
+the operator's responsibility; no provider or production host was contacted.
+
+The backup images reuse the frozen kit's exact runtime layers and add the new
+helper, without downloading or updating runtime packages. Each architecture has
+a distinct local repository name: an initial clean-store probe exposed a shared
+name collision after importing both archives. That failed attempt is retained
+separately. The corrected archives both load and remain resolvable offline;
+missing digests are refused. The current amd64 image passes the actual isolated
+SQLite validator, zero-capability/no-new-privileges/read-only profile, SSH user
+lookup and host-file ownership probe. Probe cgroups were disabled; this does not
+qualify an actual user manager or native ARM64.
+
+The portable verifier now validates every declared Signal/LED file as well as
+helpers/images. Nine packaging tests pass, including optional-artifact corruption,
+missing files, symlinks, directories, empty/oversized inputs, path escapes and
+read-only verification. Bundle/native artifact tests and docs/reference checks
+pass. Fresh helper builds omit build-ID notes; all other allocated sections match
+the previously tested development helpers on both architectures. Go/module/native
+source inputs remain identical to the recorded full regression and focused race
+run; those results are reused, not relabeled as a new full/core-race gate.
+
+The kit retains source, backend build/license metadata, software evidence and
+per-file checksums. Build/check commands, exact image ancestry, helper equivalence
+and diagnostic attempts are under
+`dist/workspaces/signal-preview-candidate-evidence/`. No commit, publication,
+live linking, message send or subagents. Next: the operator's live checklist,
+including FR-L12 when selecting Signal.
+
 ## Implemented: native libsignal direct-alert preview (2026-11-15)
 
 Fresh Signal setup now selects a separate `deploy-signal-native` Go/CGO child,

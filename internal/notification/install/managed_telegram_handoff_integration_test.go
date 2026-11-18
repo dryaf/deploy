@@ -20,7 +20,10 @@ import (
 // has no reason to poll a provider or send a message.
 func TestManagedRecoveredTelegramDeliveryNative(t *testing.T) {
 	spec, i, _, active, _ := recoveredTelegramCommandsFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// This fixture compiles and executes a real helper through repeated
+	// snapshot/manager handoffs. Race instrumentation alongside the core matrix
+	// can exceed two minutes; retain a bounded budget for the complete workflow.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if _, err := i.prepareDelivery(ctx, "deactivate-delivery", spec.Root, protocol.Hash(active), "", false); err != nil {
 		t.Fatal(err)

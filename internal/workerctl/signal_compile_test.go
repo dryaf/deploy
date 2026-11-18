@@ -12,7 +12,7 @@ import (
 	"github.com/dryaf/deploy/internal/testutil"
 )
 
-func TestNativeSignalRejectsPhoneRecipientBeforeLinking(t *testing.T) {
+func TestNativeSignalRejectsInvalidRecipientBeforeLinking(t *testing.T) {
 	step, _, starts := signalSetupFixture(t)
 	r, _ := bootstrapControlFixture(t)
 	r.Desired.Backup = nil
@@ -21,9 +21,9 @@ func TestNativeSignalRejectsPhoneRecipientBeforeLinking(t *testing.T) {
 	r.DesiredHash, _ = r.Desired.Fingerprint()
 	r.Facts = step.request.Facts
 	r.HelperSHA256, r.SignalSHA256 = step.request.HelperSHA256, step.request.SignalSHA256
-	r.Inputs = map[string][]byte{"signal_account": step.account, "signal_recipient": []byte("+4312345")}
+	r.Inputs = map[string][]byte{"signal_account": step.account, "signal_recipient": []byte("recipient.username")}
 	_, _, _, err := prepareDeclaredSignal(context.Background(), r, step.gateway, step.helperSource, step.nativeSource, nil, step.lifecycle)
-	if err == nil || !strings.Contains(err.Error(), "recipient ACI UUID") {
+	if err == nil || !strings.Contains(err.Error(), "Signal recipient must be") {
 		t.Fatal("unsupported recipient was not rejected in preflight", err)
 	}
 	if *starts != 0 {

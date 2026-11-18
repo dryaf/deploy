@@ -34,7 +34,11 @@ func verifyAdmittedConsumerInput(r ControlRequest, paths ResolvedPaths, d *safef
 	}
 	b := r.Desired.Backup
 	if b == nil || b.Notifications.Worker != r.Server {
-		return fmt.Errorf("admitted delivery lost its local backup declaration")
+		m := r.Desired.Monitor
+		if m == nil || m.Notifications.Worker != r.Server {
+			return fmt.Errorf("admitted delivery lost its local consumer declaration")
+		}
+		return verifyReservedConsumerInput(r, paths, d, enrolled, input, backup.ProducerReservation{})
 	}
 	reservation, present, err := backup.InspectReservedProducer(r.Facts.Home, r.DesiredHash, paths.Installation, b.Notifications.Route)
 	if err != nil {
@@ -241,7 +245,11 @@ func advanceNotificationDelivery(ctx context.Context, r ControlRequest, paths Re
 	result.Identity = &step.manifest.Identity
 	result.Next = "gateway delivery admitted; finish the declared backup installation to connect its reports"
 	if r.Desired.Backup == nil || r.Desired.Backup.Notifications.Worker != r.Server {
-		return result, fmt.Errorf("admitted delivery lost its declared backup dependency")
+		if r.Desired.Monitor == nil || r.Desired.Monitor.Notifications.Worker != r.Server {
+			return result, fmt.Errorf("admitted delivery lost its declared consumer dependency")
+		}
+		result.Next = "gateway delivery admitted; apply and qualify the monitoring worker before activation"
+		return result, nil
 	}
 	observation, err := lifecycle.backupStatus(ctx, r.Facts.Home)
 	if err != nil {
@@ -249,7 +257,7 @@ func advanceNotificationDelivery(ctx context.Context, r ControlRequest, paths Re
 	}
 	backupDesired := r.DesiredHash
 	if r.DesiredScope == 1 {
-		backupDesired, err = r.Desired.Fingerprint()
+		backupDesired, err = backupDesiredPolicyHash(r.Desired)
 		if err != nil {
 			return result, err
 		}

@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"runtime"
@@ -127,6 +128,18 @@ func qualificationBinding(m ManagedManifest, c Runtime) (b QualificationBinding,
 			return b, fmt.Errorf("empty qualification input %s", key)
 		}
 		b.Inputs[key] = managedDigest(data)
+	}
+	if m.FreshSignal != nil {
+		status, present, e := InspectFreshSignalRelink(context.Background(), *m.FreshSignal)
+		if e != nil {
+			return b, e
+		}
+		if present {
+			if status.Phase != "complete" {
+				return b, fmt.Errorf("Signal relink must finish before qualification")
+			}
+			b.Inputs["provider/signal/native_session"] = protocol.Hash(status)
+		}
 	}
 	return b, nil
 }

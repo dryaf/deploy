@@ -22,6 +22,15 @@ type fieldGroup struct{ prefix, fields, runtime, execution string }
 // Explicit leaf names intentionally make a newly added public setting fail the
 // inventory check until its compilation and lifecycle behavior are accounted for.
 var workerFieldGroups = []fieldGroup{
+	{"monitor_worker.", "enabled local targets interval timeout stale_after repeat_after concurrency failure_count recovery_count", "monitor.Runtime.Policy and independently reserved producer", "Restricted read-only source collection, durable incident debounce/recovery, explicit qualification and service activation"},
+	{"monitor_worker.", "heartbeat_url_file", "monitor.Runtime.Policy.HeartbeatURLFile", "Private independent HTTPS success heartbeat after a completed active cycle"},
+	{"monitor_worker.history.", "retention max_samples max_database_bytes min_free_bytes", "separate bounded sample database", "Age/count/page/free-space limits; history pressure never removes incident or outbox state"},
+	{"monitor_worker.notifications.", "enabled worker route", "monitor.Runtime.Gateway and real producer reservation", "Same-host gateway enrollment alongside backup; messenger credentials remain with gateway"},
+	{"monitor_worker.probes.*.", "kind server url method status_min status_max headers_file headers_input path unit container", "monitor.Runtime.Policy.Probes and source-owned AgentPolicy", "HTTP GET/HEAD on the Pi; forced-command host/disk/file/SQLite-size/service/container observations; private headers; no remote arbitrary commands"},
+	{"monitor_worker.probes.*.thresholds.*.", "above below recover_below recover_above breach_count recovery_count severity", "monitor subject threshold decisions", "Per-series debounce/hysteresis and independent incident identities; missing evidence never recovers a fault"},
+	{"monitor_worker.host_thresholds.*.", "above below recover_below recover_above breach_count recovery_count severity", "monitor host threshold decisions", "Default CPU, memory and root-filesystem thresholds with fresh counter baselines"},
+	{"monitor_worker.paths.", "config state data runtime installation unit_directory denied_paths", "monitor target paths and owned service", "Initial home/XDG paths; retained ownership checked before lifecycle operations"},
+	{"monitor_worker.artifacts.", "catalog helper helper_sha256 image relay_image", "matching architecture helper selection", "Static monitor/source helpers; no monitoring container or provider credentials"},
 	{"backup_worker.", "retire_sources.*", "retained source revocation intent and archive incident disposition", "Explicit alias/reason for removal or combined new-alias replacement; retains archives, keys, fault dispositions and unchanged shared producer/gateway ownership"},
 	{"backup_worker.", "enabled", "setup activity intent and execution fence", "Standalone activity plus shared capture/report fencing through either worker; shared restoration requires fresh gateway qualification, separate backup qualification and capture activation; original ownership retained"},
 	{"backup_worker.", "sources", "WorkerInstallation.Sources and restricted source enrollment", "Initial setup, additions and retained-identity endpoint moves (both also after completed shared policy changes) and explicit retire_sources removal, including after completed shared policy changes; combined new-alias replacement, also after completed shared policy changes, retains enrollment/revocation across rollback with shared ownership unchanged; retired alias/identity reuse pending"},
@@ -185,7 +194,7 @@ func WorkerFieldReference() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out.WriteString("\nThe following runtime leaves are checked against the backup installation and notification runtime types. YAML-owned entries identify their input; generated entries explain why they are not independent YAML settings. Provider account databases, queues, ownership receipts and recovery history remain runtime stores outside these configuration documents.\n\n")
+	out.WriteString("\nThe following runtime leaves are checked against the backup installation, notification and monitoring runtime types. YAML-owned entries identify their input; generated entries explain why they are not independent YAML settings. Provider account databases, queues, ownership receipts and recovery history remain runtime stores outside these configuration documents.\n\n")
 	out.WriteString("| Runtime field | Authority and derivation |\n| --- | --- |\n")
 	for _, f := range runtimeFields {
 		fmt.Fprintf(&out, "| `%s` | %s |\n", f.Path, f.Source)

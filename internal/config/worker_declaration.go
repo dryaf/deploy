@@ -19,6 +19,7 @@ import (
 type DesiredWorkers struct {
 	Backup       *BackupDeclaration       `yaml:"backup_worker,omitempty" json:"backup_worker,omitempty"`
 	Notification *NotificationDeclaration `yaml:"notification_worker,omitempty" json:"notification_worker,omitempty"`
+	Monitor      *MonitorDeclaration      `yaml:"monitor_worker,omitempty" json:"monitor_worker,omitempty"`
 }
 
 type WorkerPaths struct {
@@ -345,7 +346,7 @@ func validateDesiredNode(n *yaml.Node, prefix string) error {
 			}
 			var integer int64
 			zeroInteger := v.Tag == "!!int" && v.Decode(&integer) == nil && integer == 0
-			if zeroInteger && (strings.HasPrefix(k.Value, "max_") || k.Value == "min_free_bytes" || k.Value == "receipt_audit_days" || k.Value == "keep_last") {
+			if zeroInteger && (strings.HasPrefix(k.Value, "max_") || k.Value == "min_free_bytes" || k.Value == "receipt_audit_days" || k.Value == "keep_last" || strings.Contains(prefix, "monitor_worker") && (k.Value == "failure_count" || k.Value == "recovery_count" || k.Value == "breach_count" || k.Value == "concurrency")) {
 				return fmt.Errorf("%s.%s: must be positive when supplied", prefix, k.Value)
 			}
 			if err := validateDesiredNode(v, prefix+"."+k.Value); err != nil {
@@ -366,6 +367,9 @@ func validateDesiredNode(n *yaml.Node, prefix string) error {
 // File contents and target prerequisites are inspected by the coordinator.
 func (d DesiredWorkers) MissingInputs() []string {
 	var missing []string
+	if d.Monitor != nil && WorkerEnabled(d.Monitor.Enabled) && !WorkerEnabled(d.Monitor.Local) && len(d.Monitor.Targets) == 0 && len(d.Monitor.Probes) == 0 {
+		missing = append(missing, "monitor_worker.targets")
+	}
 	if d.Backup != nil && WorkerEnabled(d.Backup.Enabled) && len(d.Backup.Sources) == 0 {
 		missing = append(missing, "backup_worker.sources")
 	}

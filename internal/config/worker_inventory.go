@@ -63,7 +63,7 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 		if err := validateSingleLines(reflect.ValueOf(s), "servers."+name); err != nil {
 			return inv, err
 		}
-		if s.User == "root" && (s.Backup != nil || s.Notification != nil) {
+		if s.User == "root" && (s.Backup != nil || s.Notification != nil || s.Monitor != nil) {
 			return fail(fmt.Errorf("workers require a rootless user"))
 		}
 		var err error
@@ -78,6 +78,22 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 		if s.Notification != nil {
 			if err = normalizeNotification(file, s.Notification); err != nil {
 				return fail(fmt.Errorf("notification_worker: %w", err))
+			}
+		}
+		if s.Monitor != nil {
+			if yamlFields(present["monitor_worker"], map[*yaml.Node]bool{})["targets"] == nil && s.Backup != nil {
+				s.Monitor.Targets = append([]string(nil), s.Backup.Sources...)
+			}
+			if err = normalizeMonitor(file, s.Monitor); err != nil {
+				return fail(err)
+			}
+			n := &s.Monitor.Notifications
+			if n.Worker == "" && s.Notification != nil {
+				n.Worker = name
+			}
+			if n.Enabled == nil {
+				enabled := n.Worker != ""
+				n.Enabled = &enabled
 			}
 		}
 		if s.Backup != nil {
@@ -101,6 +117,24 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 	}
 	for _, name := range names {
 		s := inv.Servers[name]
+		if m := s.Desired.Monitor; m != nil {
+			for _, alias := range m.Targets {
+				target, exists := inv.Servers[alias]
+				if !exists || target.User == "root" {
+					return inv, fmt.Errorf("servers.%s.monitor_worker.targets: select existing rootless server aliases", name)
+				}
+			}
+			if m.Notifications.Worker != "" {
+				if m.Notifications.Worker != name || s.Desired.Notification == nil {
+					return inv, fmt.Errorf("servers.%s.monitor_worker.notifications.worker: select this host's notification worker", name)
+				}
+				if len(s.Desired.Notification.Routes) > 0 {
+					if _, exists := s.Desired.Notification.Routes[m.Notifications.Route]; !exists {
+						return inv, fmt.Errorf("servers.%s.monitor_worker.notifications.route: unknown route", name)
+					}
+				}
+			}
+		}
 		b := s.Desired.Backup
 		if b == nil {
 			continue

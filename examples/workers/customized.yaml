@@ -1,4 +1,6 @@
-# Version 3 desired worker policy.
+# Advanced policy example, including optional fallback/LED preview features.
+# For the supported Pi/server starting point use monitoring.yaml or
+# pi-server-reference.yaml. Configure this broader profile deliberately.
 version: 3
 servers:
   manager:

@@ -114,7 +114,7 @@ worker-bundle:
 # separate operator gate; application publishing still requires release-check.
 first-release-software-check: docs-check backup-artifacts
 	mkdir -p "$(FIRST_RELEASE_EVIDENCE)"
-	go test -json -timeout=60m ./... > "$(FIRST_RELEASE_EVIDENCE)/regular.jsonl"
+	python3 scripts/test-worker-regular.py "$(FIRST_RELEASE_EVIDENCE)"
 	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/regular.jsonl"
 	go vet ./...
 	python3 scripts/test-first-release-race.py "$(FIRST_RELEASE_EVIDENCE)"

@@ -13,9 +13,16 @@ import (
 // This is not permission to drop other fields: the backup coordinator continues
 // to retain and reconcile its complete declaration independently.
 type NotificationPolicyScope struct {
-	Version      int                      `json:"version"`
-	Notification *NotificationDeclaration `json:"notification_worker"`
-	Backup       *NotificationBackupScope `json:"backup,omitempty"`
+	Version      int                       `json:"version"`
+	Notification *NotificationDeclaration  `json:"notification_worker"`
+	Backup       *NotificationBackupScope  `json:"backup,omitempty"`
+	Monitor      *NotificationMonitorScope `json:"monitor,omitempty"`
+}
+type NotificationMonitorScope struct {
+	Worker     string `json:"worker"`
+	Route      string `json:"route"`
+	StaleAfter string `json:"stale_after"`
+	Interval   string `json:"interval"`
 }
 type NotificationBackupScope struct {
 	Worker    string `json:"worker"`
@@ -35,6 +42,9 @@ func (d DesiredWorkers) NotificationScope() NotificationPolicyScope {
 		} else if _, explicit := d.Notification.Producers["backup-worker"]; !explicit {
 			s.Backup.Freshness = b.Freshness
 		}
+	}
+	if m := d.Monitor; m != nil && WorkerEnabled(m.Enabled) && WorkerEnabled(m.Notifications.Enabled) && m.Notifications.Worker != "" {
+		s.Monitor = &NotificationMonitorScope{Worker: m.Notifications.Worker, Route: m.Notifications.Route, StaleAfter: m.StaleAfter, Interval: m.Interval}
 	}
 	return s
 }

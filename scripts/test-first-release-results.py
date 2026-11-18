@@ -29,6 +29,20 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'TestReadOpenRetriesAtomicReplacement'):
             gate.audit(map(json.dumps, events))
 
+    def test_monitor_review_regressions_cannot_be_skipped(self):
+        selected = [(package, name) for package, name in gate.CORE_REQUIRED
+                    if package.endswith('/monitor') or name.startswith('TestMonitor')
+                    or name == 'TestWorkersGuideResumesMonitoringCoordinator']
+        self.assertEqual(len(selected), 14)
+        for package, name in selected:
+            with self.subTest(name=name):
+                events = self.events()
+                for event in events:
+                    if event.get('Package') == package and event.get('Test') == name:
+                        event['Action'] = 'skip'
+                with self.assertRaisesRegex(ValueError, 'missing/skipped'):
+                    gate.audit(map(json.dumps, events))
+
     def test_skipped_or_missing_core_fixture_fails(self):
         for action in ('skip', 'run'):
             events = self.events()
@@ -36,12 +50,26 @@ class GateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing/skipped'):
                 gate.audit(map(json.dumps, events))
 
+    def test_web_overview_regressions_cannot_be_skipped(self):
+        selected = [(package, name) for package, name in gate.CORE_REQUIRED if name.startswith('TestWeb')]
+        self.assertEqual(len(selected), 5)
+        for package, name in selected:
+            with self.subTest(name=name):
+                events = self.events()
+                for event in events:
+                    if event.get('Package') == package and event.get('Test') == name:
+                        event['Action'] = 'skip'
+                with self.assertRaisesRegex(ValueError, 'missing/skipped'):
+                    gate.audit(map(json.dumps, events))
+
     def test_unrelated_package_failure_and_truncated_run_fail(self):
         events = self.events() + [{'Action': 'fail', 'Package': 'other/package'}]
         with self.assertRaisesRegex(ValueError, 'other/package'):
             gate.audit(map(json.dumps, events))
+        truncated = [event for event in self.events()
+                     if event.get('Test') or event.get('Package') != gate.PACKAGE]
         with self.assertRaisesRegex(ValueError, 'completed coordinator'):
-            gate.audit(map(json.dumps, self.events()[:-1]))
+            gate.audit(map(json.dumps, truncated))
         with self.assertRaisesRegex(ValueError, 'unfinished package'):
             gate.audit(map(json.dumps, self.events() + [{'Action': 'start', 'Package': 'still/running'}]))
 

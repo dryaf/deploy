@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dryaf/deploy/internal/notification/protocol"
+	"github.com/dryaf/deploy/internal/notification/signalaccount"
 	"github.com/dryaf/deploy/internal/notification/worker"
 	"github.com/dryaf/deploy/internal/safefs"
 )
@@ -81,7 +82,19 @@ func checkFreshSignalGatewayHealth(ctx context.Context, m ManagedManifest, pid u
 	})
 }
 func serveFreshSignalGateway(ctx context.Context, d *safefs.Directory, s *worker.Store, c Runtime, m ManagedManifest, lease *safefs.Lock) error {
-	check := func(ctx context.Context) error {
+	service, err := validateFreshSignalGateway(ctx, *m.FreshSignal, m.Root, m.Paths.State, m.UnitDirectory, c, false)
+	if err != nil {
+		return err
+	}
+	initial, present, err := signalaccount.InspectNativeRelink(service.Spec.AccountState)
+	if err != nil {
+		return err
+	}
+	initialSession := ""
+	if present {
+		initialSession = protocol.Hash(initial)
+	}
+	authority := func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -105,10 +118,19 @@ func serveFreshSignalGateway(ctx context.Context, d *safefs.Directory, s *worker
 		if protocol.Hash(canonical) != protocol.Hash(c) {
 			return fmt.Errorf("fresh Signal gateway runtime changed")
 		}
-		if _, err = validateFreshSignalGateway(ctx, *m.FreshSignal, m.Root, m.Paths.State, m.UnitDirectory, c, false); err != nil {
+		return nil
+	}
+	signalCheck := func(ctx context.Context) error {
+		if _, err := validateFreshSignalGateway(ctx, *m.FreshSignal, m.Root, m.Paths.State, m.UnitDirectory, c, false); err != nil {
 			return err
 		}
 		return checkFreshSignalGatewayHealth(ctx, m, 0)
+	}
+	check := func(ctx context.Context) error {
+		if err := authority(ctx); err != nil {
+			return err
+		}
+		return signalCheck(ctx)
 	}
 	if err := check(ctx); err != nil {
 		return err
@@ -133,10 +155,22 @@ func serveFreshSignalGateway(ctx context.Context, d *safefs.Directory, s *worker
 					return ctx.Err()
 				case <-ticker.C:
 				}
-				err := check(ctx)
+				if err := authority(ctx); err != nil {
+					observe(err)
+					return err
+				}
+				err := signalCheck(ctx)
 				observe(err)
 				if err != nil {
-					return err
+					// Verification has no provider dispatch. An explicitly reviewed,
+					// same-owner relink may temporarily stop its dependency; retain the
+					// gateway API with failed health until the new session is healthy.
+					// Gateway authority drift still terminates above. Production delivery
+					// uses its separate fail-closed admission loop.
+					renewal, found, e := signalaccount.InspectNativeRelink(service.Spec.AccountState)
+					if e != nil || !found || renewal.Binding != service.binding() || (renewal.Phase == "complete" && protocol.Hash(renewal) == initialSession) {
+						return err
+					}
 				}
 			}
 		},

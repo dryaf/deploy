@@ -43,6 +43,12 @@ func reconcileNotificationActivity(ctx context.Context, r ControlRequest, paths 
 	defer d.Close()
 	var old OperationJournal
 	if err = d.ReadJSON("operation.json", &old); err != nil {
+		// Native account/service preparation precedes the first gateway journal.
+		// This is not an activity transition. Bootstrap still checks that no
+		// gateway runtime or ownership exists before creating its own authority.
+		if errors.Is(err, os.ErrNotExist) && !disabled {
+			return result, false, nil
+		}
 		return result, true, err
 	}
 	if err = validateOperationJournal(old); err != nil {

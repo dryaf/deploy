@@ -22,6 +22,7 @@ import (
 	"github.com/dryaf/deploy/internal/notification/led"
 	"github.com/dryaf/deploy/internal/notification/ledhost"
 	"github.com/dryaf/deploy/internal/notification/protocol"
+	"github.com/dryaf/deploy/internal/notification/signalaccount"
 	"github.com/dryaf/deploy/internal/notification/worker"
 	"github.com/dryaf/deploy/internal/process"
 	"github.com/dryaf/deploy/internal/safefs"
@@ -32,16 +33,17 @@ import (
 const maxControlFrame = 1 << 20
 
 type ControlRequest struct {
-	SourceTargets      []backup.SetupSourceTarget `json:"source_targets,omitempty"` // Inventory comparison only; never enrollment authority.
-	DiagnosticProvider string                     `json:"diagnostic_provider,omitempty"`
-	DesiredScope       int                        `json:"desired_scope,omitempty"`
-	LocalLED           *Artifact                  `json:"-"`
-	LEDSHA256          string                     `json:"led_sha256,omitempty"`
-	ledEndpoint        *led.Endpoint              // Target-local read-only preflight; never trusted from the operator frame.
-	LocalSignal        *Artifact                  `json:"-"` // Operator-local transfer input; never target policy.
-	SignalSHA256       string                     `json:"signal_sha256,omitempty"`
-	InteractiveLink    bool                       `json:"interactive_link,omitempty"`
-	SignalReview       string                     `json:"signal_review,omitempty"` // Explicit reviewed link operation, never a new link.
+	NativeRelink       *signalaccount.NativeRelinkRequest `json:"native_relink,omitempty"`
+	SourceTargets      []backup.SetupSourceTarget         `json:"source_targets,omitempty"` // Inventory comparison only; never enrollment authority.
+	DiagnosticProvider string                             `json:"diagnostic_provider,omitempty"`
+	DesiredScope       int                                `json:"desired_scope,omitempty"`
+	LocalLED           *Artifact                          `json:"-"`
+	LEDSHA256          string                             `json:"led_sha256,omitempty"`
+	ledEndpoint        *led.Endpoint                      // Target-local read-only preflight; never trusted from the operator frame.
+	LocalSignal        *Artifact                          `json:"-"` // Operator-local transfer input; never target policy.
+	SignalSHA256       string                             `json:"signal_sha256,omitempty"`
+	InteractiveLink    bool                               `json:"interactive_link,omitempty"`
+	SignalReview       string                             `json:"signal_review,omitempty"` // Explicit reviewed link operation, never a new link.
 
 	Observation  *install.QualificationObservation `json:"observation,omitempty"`
 	Version      int                               `json:"version"`
@@ -53,25 +55,28 @@ type ControlRequest struct {
 	DesiredHash  string                            `json:"desired_hash"`
 	HelperSHA256 string                            `json:"helper_sha256"`
 	// Inputs travel only in the bounded stdin frame, never argv or log output.
-	Inputs map[string][]byte `json:"inputs,omitempty"`
+	Inputs  map[string][]byte    `json:"inputs,omitempty"`
+	Monitor *MonitorControlInput `json:"monitor,omitempty"`
 }
 type ControlResult struct {
-	Import               *ImportReview                 `json:"import,omitempty"`
-	LEDHostRemoval       *LEDHostRemoval               `json:"led_host_removal,omitempty"`
-	Changes              []Change                      `json:"changes,omitempty"`
-	LEDPrerequisite      *LEDPrerequisite              `json:"led_prerequisite,omitempty"`
-	LEDOutputPending     bool                          `json:"led_output_pending,omitempty"`
-	LEDOutput            *install.ManagedLEDOutput     `json:"led_output,omitempty"`
-	SignalReview         string                        `json:"signal_review,omitempty"`
-	QualificationSession *install.QualificationSession `json:"qualification_session,omitempty"`
-	Qualification        *install.QualificationSummary `json:"qualification,omitempty"`
-	Backup               *backup.SetupObservation      `json:"backup,omitempty"`
-	Diagnostic           *install.DiagnosticResult     `json:"diagnostic,omitempty"`
-	Version              int                           `json:"version"`
-	State                string                        `json:"state"`
-	Code                 string                        `json:"code"`
-	Next                 string                        `json:"next,omitempty"`
-	Identity             *protocol.Identity            `json:"identity,omitempty"`
+	SignalRelink         *signalaccount.NativeRelinkStatus `json:"signal_relink,omitempty"`
+	Monitor              *MonitorControlOutput             `json:"monitor,omitempty"`
+	Import               *ImportReview                     `json:"import,omitempty"`
+	LEDHostRemoval       *LEDHostRemoval                   `json:"led_host_removal,omitempty"`
+	Changes              []Change                          `json:"changes,omitempty"`
+	LEDPrerequisite      *LEDPrerequisite                  `json:"led_prerequisite,omitempty"`
+	LEDOutputPending     bool                              `json:"led_output_pending,omitempty"`
+	LEDOutput            *install.ManagedLEDOutput         `json:"led_output,omitempty"`
+	SignalReview         string                            `json:"signal_review,omitempty"`
+	QualificationSession *install.QualificationSession     `json:"qualification_session,omitempty"`
+	Qualification        *install.QualificationSummary     `json:"qualification,omitempty"`
+	Backup               *backup.SetupObservation          `json:"backup,omitempty"`
+	Diagnostic           *install.DiagnosticResult         `json:"diagnostic,omitempty"`
+	Version              int                               `json:"version"`
+	State                string                            `json:"state"`
+	Code                 string                            `json:"code"`
+	Next                 string                            `json:"next,omitempty"`
+	Identity             *protocol.Identity                `json:"identity,omitempty"`
 }
 type Controller interface {
 	Apply(context.Context, config.ServerConfig, Artifact, ControlRequest) (ControlResult, error)
@@ -304,6 +309,18 @@ func applyControl(ctx context.Context, r ControlRequest) (ControlResult, error) 
 }
 func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutput io.Writer) (result ControlResult, err error) {
 	result = ControlResult{Version: 1}
+	stage := "validate request"
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", stage, err)
+		}
+	}()
+	if r.Worker == "monitor-worker" || r.Worker == "monitor-agent" {
+		return applyMonitorControl(ctx, r)
+	}
+	if r.Monitor != nil {
+		return result, fmt.Errorf("unexpected monitor control input")
+	}
 	defer func() {
 		var needed install.FreshSignalResumeRequired
 		var described signalServiceResumeError
@@ -328,11 +345,14 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			return result, fmt.Errorf("invalid Signal link review")
 		}
 	}
-	if r.Version != 1 || (r.Worker != "notification-worker" && r.Worker != "backup-worker") || (r.Action != "apply" && r.Action != "resume" && r.Action != "status" && r.Action != "plan" && r.Action != "import" && r.Action != "adopt" && r.Action != "uninstall" && r.Action != "test" && r.Action != "activate" && r.Action != "run" && !isQualificationControl(r.Action)) || !config.ValidInventoryName(r.Server) || !validDigest(r.HelperSHA256) || (r.Worker == "backup-worker" && r.Action != "apply" && r.Action != "resume" && r.Action != "status" && r.Action != "plan" && r.Action != "import" && r.Action != "activate" && r.Action != "run" && !isQualificationControl(r.Action)) || (r.Worker == "notification-worker" && (r.Action == "activate" || r.Action == "run")) {
+	if r.Version != 1 || (r.Worker != "notification-worker" && r.Worker != "backup-worker") || (r.Action != "signal-relink" && r.Action != "signal-relink-status" && r.Action != "apply" && r.Action != "resume" && r.Action != "status" && r.Action != "plan" && r.Action != "import" && r.Action != "adopt" && r.Action != "uninstall" && r.Action != "test" && r.Action != "activate" && r.Action != "run" && !isQualificationControl(r.Action)) || !config.ValidInventoryName(r.Server) || !validDigest(r.HelperSHA256) || (r.Worker == "backup-worker" && r.Action != "apply" && r.Action != "resume" && r.Action != "status" && r.Action != "plan" && r.Action != "import" && r.Action != "activate" && r.Action != "run" && !isQualificationControl(r.Action)) || (r.Worker == "notification-worker" && (r.Action == "activate" || r.Action == "run")) {
 		return result, fmt.Errorf("unsupported worker control request")
 	}
 	if !isQualificationControl(r.Action) && r.Observation != nil {
 		return result, fmt.Errorf("unexpected qualification observation")
+	}
+	if r.NativeRelink != nil && (r.Worker != "notification-worker" || r.Action != "signal-relink") {
+		return result, fmt.Errorf("unexpected native relink input")
 	}
 	if r.DiagnosticProvider != "" && (r.Action != "test" || r.Worker != "notification-worker" || !config.ValidInventoryName(r.DiagnosticProvider)) {
 		return result, fmt.Errorf("unexpected diagnostic provider selection")
@@ -373,6 +393,18 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 	if err = VerifyArtifact(Artifact{executable, r.HelperSHA256}, r.Facts.Arch, true); err != nil {
 		return result, err
 	}
+	if r.Worker == "notification-worker" && (r.Action == "signal-relink" || r.Action == "signal-relink-status") {
+		return operateDeclaredSignalRelink(ctx, r, linkOutput)
+	}
+	if (r.Action == "apply" || r.Action == "resume") && r.Desired.Notification != nil {
+		paths, e := ResolvePaths("notification-worker", r.Desired.Notification.Paths, r.Facts)
+		if e != nil {
+			return result, e
+		}
+		if e = requireStableMonitorGateway(r, paths); e != nil {
+			return result, e
+		}
+	}
 	if r.Desired.Notification != nil && r.Desired.Backup != nil && r.Desired.Backup.Notifications.Worker == r.Server && (r.Worker == "notification-worker" || r.Action == "apply" || r.Action == "resume" || r.Action == "status" || r.Action == "plan") {
 		sharedRequest := r
 		sharedRequest.Worker, sharedRequest.DesiredScope = "notification-worker", 1
@@ -384,6 +416,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if e != nil {
 			return result, e
 		}
+		stage = "reconcileSharedActivity"
 		if shared, handled, e := reconcileSharedActivity(ctx, sharedRequest, sharedPaths, defaultSharedActivity()); handled || e != nil {
 			return shared, e
 		}
@@ -428,6 +461,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		return importNotificationControl(ctx, r, paths, install.InspectPolicyReview)
 	}
 	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
+		stage = "reconcileSelectedProducerPolicy"
 		if policy, handled, e := reconcileSelectedProducerPolicy(ctx, r, paths, executable); handled || e != nil {
 			return policy, e
 		}
@@ -439,32 +473,41 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			defaultDeliveryReportRoute(executable, true, true), defaultDeliveryReportRoute(executable, true, false),
 			defaultCommandDeliveryRoutes(executable), defaultCommandDerivedFreshness(executable),
 		} {
+			stage = "reconcileDeliveryProviders"
 			if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, lifecycle); handled || e != nil {
 				return policy, e
 			}
 		}
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDerivedFreshness(executable)); handled || e != nil {
 			return policy, e
 		}
 		// Equivalent declarations in non-pilot families retain the legacy adapter.
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDeclaration(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryProviderEnrollment(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDestination(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryProviders(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryProviders"
 		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryLimits(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryLimits"
 		if policy, handled, e := reconcileDeliveryLimits(ctx, r, paths, executable, defaultDeliveryLimits(executable)); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileDeliveryRoutes"
 		if policy, handled, e := reconcileDeliveryRoutes(ctx, r, paths, executable, defaultDeliveryRoutes(executable)); handled || e != nil {
 			return policy, e
 		}
@@ -477,6 +520,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if commandHandled && r.Action != "qualify-begin" {
 			return commandRenewal, nil
 		}
+		stage = "reconcileRequalification"
 		renewal, handled, e := reconcileRequalification(ctx, r, paths, defaultRequalification(executable))
 		if e != nil {
 			return renewal, e
@@ -486,47 +530,61 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		}
 	}
 	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
+		stage = "reconcileSharedProviders"
 		if policy, handled, e := reconcileSharedProviders(ctx, r, paths, executable, defaultSharedProviders()); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedRoutes"
 		if policy, handled, e := reconcileSharedRoutes(ctx, r, paths, executable, defaultSharedRoutes()); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedCommandActivity"
 		if policy, handled, e := reconcileSharedCommandActivity(ctx, r, paths, executable, defaultSharedCommandActivity()); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedCommandPolicy"
 		if policy, handled, e := reconcileSharedCommandPolicy(ctx, r, paths, executable, defaultSharedCommandPolicy()); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedCommands"
 		if policy, handled, e := reconcileSharedCommands(ctx, r, paths, executable, defaultSharedCommands()); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedPolicy"
 		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, defaultSharedReportRoute(), "report-route"); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedPolicy"
 		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, defaultSharedDerivedFreshness(), "derived-freshness"); handled || e != nil {
 			return policy, e
 		}
+		stage = "reconcileSharedLimits"
 		if limits, handled, e := reconcileSharedLimits(ctx, r, paths, executable, defaultSharedLimits()); handled || e != nil {
 			return limits, e
 		}
+		stage = "reconcileDeliveryLEDOutput"
 		if output, handled, e := reconcileDeliveryLEDOutput(ctx, r, paths, defaultDeliveryOutput(executable)); handled || e != nil {
 			return output, e
 		}
+		stage = "reconcileCommandActivity"
 		if activity, handled, e := reconcileCommandActivity(ctx, r, paths, defaultCommandActivity()); handled || e != nil {
 			return activity, e
 		}
+		stage = "reconcileEnrolledLEDOutput"
 		if output, handled, e := reconcileEnrolledLEDOutput(ctx, r, paths, executable, defaultNotificationRemapping(), notificationLEDLifecycle{install.InspectInstallation, install.SetLEDOutput}); handled || e != nil {
 			return output, e
 		}
+		stage = "reconcileDeclaredLEDMappings"
 		if mapped, handled, e := reconcileDeclaredLEDMappings(ctx, r, paths, executable, defaultNotificationRemapping()); handled || e != nil {
 			return mapped, e
 		}
 	}
+	stage = "resumeCompletedSignalChild"
 	if err = resumeCompletedSignalChild(ctx, r, paths, executable, os.Getenv("DEPLOY_CONTROL_SIGNAL_ARTIFACT"), defaultSignalSetupLifecycle()); err != nil {
 		return result, err
 	}
 	if r.Action == "adopt" || r.Action == "apply" || r.Action == "resume" {
+		stage = "reconcileNotificationAdoption"
 		adopted, handled, e := reconcileNotificationAdoption(ctx, r, paths, notificationAdoptionLifecycle{review: install.InspectPolicyReview})
 		if handled || e != nil {
 			if e == nil && r.Action != "adopt" {
@@ -536,6 +594,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		}
 	}
 	if r.Action == "apply" || r.Action == "resume" {
+		stage = "reconcileNotificationCommandDraft"
 		draft, handled, e := reconcileNotificationCommandDraft(ctx, r, paths, executable, notificationLimitsLifecycle{inspect: install.InspectInstallation})
 		if handled || e != nil {
 			if e == nil {
@@ -543,6 +602,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			}
 			return draft, e
 		}
+		stage = "reconcileNotificationRelease"
 		release, handled, e := reconcileNotificationRelease(ctx, r, paths, executable, notificationReleaseLifecycle{install.InspectInstallation, install.UpdateBootstrapVerification})
 		if handled || e != nil {
 			if e == nil {
@@ -550,6 +610,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			}
 			return release, e
 		}
+		stage = "reconcileNotificationLimits"
 		limits, handled, e := reconcileNotificationLimits(ctx, r, paths, executable, notificationLimitsLifecycle{inspect: install.InspectInstallation, migrate: install.MigrateBootstrapLimits})
 		if handled || e != nil {
 			if e == nil {
@@ -557,6 +618,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			}
 			return limits, e
 		}
+		stage = "reconcileNotificationRoutes"
 		routes, handled, e := reconcileNotificationRoutes(ctx, r, paths, executable, notificationLimitsLifecycle{inspect: install.InspectInstallation, migrate: install.MigrateBootstrapRoutes})
 		if handled || e != nil {
 			if e == nil {
@@ -564,6 +626,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			}
 			return routes, e
 		}
+		stage = "reconcileNotificationProviders"
 		providers, handled, e := reconcileNotificationProviders(ctx, r, paths, executable, notificationLimitsLifecycle{inspect: install.InspectInstallation, migrate: install.MigrateBootstrapProviders})
 		if handled || e != nil {
 			if e == nil {
@@ -571,6 +634,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			}
 			return providers, e
 		}
+		stage = "reconcileNotificationActivity"
 		activity, handled, e := reconcileNotificationActivity(ctx, r, paths, notificationActivityLifecycle{install.InspectRetainedInstallation, install.UninstallVerification, install.RestoreBootstrapVerification, install.SetLEDOutput})
 		if handled || e != nil {
 			if e == nil && activity.State == "waiting_for_producers" {
@@ -585,6 +649,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		if prerequisite != nil {
 			return ControlResult{Version: 1, State: "needs_action", Code: "led_host_prerequisite", LEDPrerequisite: prerequisite, Next: "review the staged LED host prerequisite on " + r.Server + ", apply its displayed administrator command, then run deploy notification-worker resume " + r.Server}, nil
 		}
+		stage = "reconcileDeclaredLEDOutput"
 		if changed, handled, e := reconcileDeclaredLEDOutput(ctx, r, paths, notificationLEDLifecycle{install.InspectInstallation, install.SetLEDOutput}); handled || e != nil {
 			return changed, e
 		}
@@ -608,12 +673,15 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		return planNotificationControl(ctx, r, paths, install.InspectRetainedInstallation)
 	}
 	if r.Action == "status" {
+		stage = "inspect notification status"
 		return inspectNotificationControl(ctx, r, paths, install.InspectInstallation, install.InspectQualification)
 	}
+	stage = "inspect declared LED"
 	r.ledEndpoint, err = inspectDeclaredLED(ctx, r, led.InspectEndpoint)
 	if err != nil {
 		return result, err
 	}
+	stage = "bootstrap notification gateway"
 	lifecycle := notificationLifecycle{install.EnsureVerification, install.InspectVerification}
 	if _, ok := r.Desired.Notification.Providers["signal"]; ok {
 		service, _, secrets, err := prepareDeclaredSignal(ctx, r, paths, executable, os.Getenv("DEPLOY_CONTROL_SIGNAL_ARTIFACT"), linkOutput, defaultSignalSetupLifecycle())
@@ -625,7 +693,7 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 			return ControlResult{Version: 1, State: "needs_action", Code: "signal_link_review_required", SignalReview: review.Operation, Next: "inspect linked devices in Signal, then run deploy notification-worker resume " + r.Server + " in a terminal to review the retained attempt"}, nil
 		}
 		if err != nil {
-			return result, err
+			return result, fmt.Errorf("prepare declared Signal service: %w", err)
 		}
 		return applyNotificationBootstrapWithSignal(ctx, r, paths, executable, lifecycle, &service, secrets)
 	}

@@ -6,6 +6,7 @@ configuration example; advanced recovery procedures are listed separately.
 | I want to… | Read |
 | --- | --- |
 | Install Deploy and set up workers on a Pi or server | [Getting started](getting-started.md) |
+| Follow one guided worker setup command | [Guided setup](workers/setup.md) |
 | Deploy a Go application or an existing container image | [Application deployment](applications.md) |
 | Configure and operate workers with short commands | [Worker guide](workers/README.md) |
 | Define named SSH hosts and application references | [Server inventory](reference/server-inventory.md) |
@@ -17,6 +18,9 @@ configuration example; advanced recovery procedures are listed separately.
 | Understand release support and remaining work | [First-release scope](plans/first-release.md), [roadmap](roadmap.md) |
 | Develop or test Deploy | [Development](development/README.md), [validation](development/validation.md) |
 | Build the separate Go/CGO Signal backend | [Native Signal transport](design/signal-native.md) |
+| Set up Pi and server health/metrics/history | [Server monitoring](workers/monitoring.md) |
+| Watch workers and servers during live tests | [Read-only web overview](workers/web-overview.md) |
+| Verify and use the matching Pi/server kit | [Candidate handoff](development/pi-server-handoff.md) |
 
 Copyable YAML, JSON and scripts remain under [`examples/`](../examples).
 Run repository-relative commands from the repository root unless a guide says

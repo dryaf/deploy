@@ -186,11 +186,14 @@ func verifyRequalificationInputs(ctx context.Context, r ControlRequest, p Resolv
 	if err = verifyAdmittedConsumerInput(r, p, d, j, input); err != nil {
 		return err
 	}
+	if r.Desired.Backup == nil || r.Desired.Backup.Notifications.Worker != r.Server {
+		return nil
+	}
 	observation, err := backup.InspectSetup(ctx, r.Facts.Home)
 	if err != nil {
 		return err
 	}
-	full, err := r.Desired.Fingerprint()
+	full, err := backupDesired(r.Desired).Fingerprint()
 	if err != nil {
 		return err
 	}

@@ -158,6 +158,43 @@ class ImageKitTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'image helper'):
                 kit.package(root, verify_only=True)
 
+    def test_optional_provider_artifacts_are_verified_on_export_and_verification(self):
+        for name in ('signal', 'leds'):
+            for damage in ('changed', 'missing', 'symlink', 'directory', 'empty', 'oversized', 'escape'):
+                with self.subTest(name=name, damage=damage), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    catalog = self.bundle(root)
+                    artifact = root / name
+                    artifact.write_bytes(b'optional runtime')
+                    catalog['linux']['arm64'][name] = {'file': name, 'sha256': hashed(artifact.read_bytes())}
+                    (root / 'catalog.json').write_text(json.dumps(catalog))
+                    kit.package(root)
+                    kit.package(root, verify_only=True)
+                    before = (root / 'images.json').read_bytes()
+                    if damage == 'changed':
+                        artifact.write_bytes(b'changed runtime')
+                    elif damage == 'missing':
+                        artifact.unlink()
+                    elif damage == 'symlink':
+                        original = root / 'original'
+                        artifact.rename(original)
+                        artifact.symlink_to(original)
+                    elif damage == 'directory':
+                        artifact.unlink()
+                        artifact.mkdir()
+                    elif damage == 'empty':
+                        artifact.write_bytes(b'')
+                    elif damage == 'oversized':
+                        with artifact.open('wb') as stream:
+                            stream.truncate((512 << 20 if name == 'signal' else 8 << 20) + 1)
+                    else:
+                        catalog['linux']['arm64'][name]['file'] = '../' + name
+                        (root / 'catalog.json').write_text(json.dumps(catalog))
+                    for verify_only in (False, True):
+                        with self.assertRaisesRegex(ValueError, name):
+                            kit.package(root, verify_only=verify_only)
+                    self.assertEqual(before, (root / 'images.json').read_bytes())
+
     @unittest.skipIf(os.geteuid() == 0, 'read-only permissions require an unprivileged user')
     def test_cli_verifies_read_only_kit_without_writing(self):
         with tempfile.TemporaryDirectory() as tmp:

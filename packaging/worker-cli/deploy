@@ -1,0 +1,12 @@
+#!/bin/sh
+# Local worker-kit entry point. Select the operator executable; the catalog
+# independently selects helpers/images for each target host.
+set -eu
+case "$(uname -s):$(uname -m)" in
+    Linux:x86_64) deploy_kit_arch=amd64 ;;
+    Linux:aarch64) deploy_kit_arch=arm64 ;;
+    *) printf '%s\n' 'This worker kit requires 64-bit Linux on amd64 or ARM64.' >&2; exit 1 ;;
+esac
+deploy_kit_script=$(readlink -f -- "$0")
+deploy_kit_directory=$(CDPATH= cd -- "$(dirname -- "$deploy_kit_script")" && pwd)
+exec "$deploy_kit_directory/deploy-linux-$deploy_kit_arch" "$@"
