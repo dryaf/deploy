@@ -187,16 +187,9 @@ func (i managedInstaller) probeSignalDelivery(ctx context.Context, d *safefs.Dir
 	if err = checkFreshSignalDelivery(native, p, false); err != nil {
 		return err
 	}
-	probe := i.signalDeliveryProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-signal-delivery-probe")
-		}
-	}
-	for _, b := range []struct{ n, h string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err = probe(ctx, d, b.n, b.h); err != nil {
-			return err
-		}
+	probe := capabilityProbe("__managed-signal-delivery-probe", i.signalDeliveryProbe)
+	if err := probe.checkPair(ctx, d, m); err != nil {
+		return err
 	}
 	service, err := privateManagedDir(native.Spec.Root, true)
 	if err != nil {

@@ -1,6 +1,6 @@
 # Deploy
 
-Updated 2026-11-18.
+Updated 2026-12-12.
 
 Deploy Go applications and registry images to Linux hosts using rootless Podman
 and systemd. Run backups, server monitoring and Telegram or native Signal alerts
@@ -12,39 +12,64 @@ on a Raspberry Pi, with a read-only web overview for your workers and servers.
 - **[Application deployment](docs/applications.md)** — release and roll back applications.
 - **[Documentation](docs/README.md)** — guides, configuration and administration.
 
+## Start here
+
+Run `deploy init` in a terminal from your project directory. Choose what you
+want to do or press Enter for **1**. Preview the files without saving with
+`deploy init --dry-run`.
+
+1. **Deploy a Go application.** Enter the SSH host and accept the suggested
+   name and port. Leave the database blank for a stateless service. Run
+   `deploy validate` and `deploy release --dry-run`. Review and commit the
+   files before releasing. See [application defaults](docs/applications.md#compact-go-application).
+2. **Set up workers.** Monitoring starts with the Pi and the hosts you select.
+   Backups and alerts are optional. [Prepare your hosts and kit](docs/getting-started.md)
+   before running `deploy setup`.
+3. **Both.** Set up an application and monitoring together. If you choose
+   SQLite backups, release the application with its backup permission before
+   setting up workers.
+
+| Task | Command |
+| --- | --- |
+| Preview setup offline | `deploy setup --dry-run` |
+| Set up workers or continue where you left off | `deploy setup` |
+| Check applications and workers | `deploy status` |
+| Publish an application or follow its logs | `deploy release` or `deploy logs` |
+| Request a backup and check completion | `deploy backup`, then `deploy status` |
+| Choose a snapshot in a terminal | `deploy restore` |
+| List snapshots without downloading | `deploy restore --list` |
+| Download a verified copy to a new directory | `deploy restore BACKUP_ID --output ./recovered` |
+| Review and apply worker settings | `deploy update` |
+
+These commands require an operator build showing **Everyday commands** in
+`deploy --help`. Older kits use the individual commands in the guides.
+
 ## One Pi, a couple of application servers
 
-Save this complete minimal inventory as `server.yaml`, replacing the hostnames
-and users. Defaults supply hourly backups, UTC, home/XDG paths, host monitoring
-and no automatic backup pruning. Guided setup asks for private Signal inputs and
-a retention choice; you do not put tokens, phone numbers or runtime IDs here.
+If you prefer editing YAML, save this as `server.yaml` and change the three hostnames. The default SSH
+login is `deploy`. For a different account, add `user: alice` next to that
+host. Keep tokens and phone numbers out of this file.
 
 ```yaml
 version: 3
 servers:
   pi:
     host: raspberrypi.local
-    user: deploy
-    notification_worker:
-      providers: [signal]
-    backup_worker:
-      sources: [app1, app2]
+    notification_worker: {providers: [signal]}
+    backup_worker: {sources: [app1, app2]}
     monitor_worker: {}
-  app1:
-    host: app1.example.net
-    user: deploy
-  app2:
-    host: app2.example.net
-    user: deploy
+  app1: {host: app1.example.net}
+  app2: {host: app2.example.net}
 ```
 
-`monitor_worker: {}` monitors the Pi and the backup source hosts, with CPU,
-memory and disk thresholds. Change `[signal]` to `[telegram]` for Telegram.
-The [annotated reference](examples/workers/pi-server-reference.yaml) shows
-explicit timing, history limits and optional application probes.
+This configuration monitors CPU, memory and disk on all three hosts. It backs
+up opted-in databases hourly in UTC and keeps every backup. To set a limit,
+run `deploy workers configure` before setup. For Telegram, change `[signal]`
+to `[telegram]`. See the [annotated reference](examples/workers/pi-server-reference.yaml)
+for optional settings.
 
-Each selected application's existing `deploy.yaml` must opt its SQLite database
-into backups through `database.backup.enabled: true`. Deploy that application
+To include SQLite, set `database.backup: true` in the compact format or
+`database.backup.enabled: true` on the selected environment in the full format. Deploy that application
 change to publish its backup metadata. Selecting a host does not back up all its
 files or databases. See the [application opt-in example](examples/backup-worker/deploy.yaml).
 
@@ -55,25 +80,32 @@ Keep its executable and `workers/` catalog together and preload the exact backup
 image as the Pi worker user. Then, on your operator computer:
 
 ```sh
-deploy --servers server.yaml workers setup pi
+deploy setup
 ```
 
-The guide handles private inputs, prerequisites, staging, real alert checks, a
-manual backup, recorded qualification and separate backup/monitor activation.
-Signal uses a private linking QR and defaults to Note to Self. Installation alone
-does not activate delivery or schedules; unknown outcomes require inspection.
+Deploy selects the only host with workers. If there are several, choose one
+by name, for example `deploy setup pi`. Preview the settings offline
+with `deploy setup --dry-run`. Older kits that still show `SERVER`
+as required in `deploy help workers` need the explicit name and a `user`
+entry on each host.
+
+The guide checks hosts before asking for private inputs. It offers the next
+step based on the services you selected and the checks already completed.
+Confirm tests and activation separately. Press Enter at an action prompt to
+pause, then run `deploy setup` to continue. Signal uses a private linking QR
+and defaults to Note to Self.
 
 On the Pi, as the worker user, watch the [read-only overview](docs/workers/web-overview.md):
 
 ```sh
-./deploy --servers /path/to/server.yaml workers web pi
+./deploy --servers /path/to/server.yaml workers web
 ```
 
 Use the documented SSH tunnel and open `http://127.0.0.1:8787`. Terminal commands
 remain available for everyday inspection:
 
 ```sh
-deploy workers status pi
+deploy workers status
 deploy monitor-worker history pi --since 24h
 deploy --help
 deploy help backup-worker

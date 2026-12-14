@@ -195,7 +195,7 @@ func collectSSH(ctx context.Context, r Remote) (AgentResponse, error) {
 		return response, err
 	}
 	body, _ := json.Marshal(AgentRequest{Version: Version, PolicyHash: r.PolicyHash, Nonce: nonce})
-	args := []string{"-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=" + r.KnownHostsFile, "-o", "ConnectTimeout=5", "-o", "ConnectionAttempts=1", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", "-o", "RequestTTY=no", "-o", "LogLevel=ERROR", "-i", r.KeyFile, "-p", strconv.Itoa(r.Port), "--", r.User + "@" + r.Host, "collect"}
+	args := []string{"-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=" + strconv.Quote(r.KnownHostsFile), "-o", "ConnectTimeout=5", "-o", "ConnectionAttempts=1", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", "-o", "RequestTTY=no", "-o", "LogLevel=ERROR", "-i", r.KeyFile, "-p", strconv.Itoa(r.Port), "--", r.User + "@" + r.Host, "collect"}
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	cmd.Stdin = bytes.NewReader(body)
 	out := &boundedBuffer{Max: 128 << 10}

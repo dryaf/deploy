@@ -25,6 +25,9 @@ def read_model():
   with open('/proc/device-tree/model','rb') as f: return f.read(256).decode('utf-8','replace').strip('\x00\n')
  except OSError: return ''
 f={'os':platform.system().lower(),'arch':{'x86_64':'amd64','aarch64':'arm64'}.get(platform.machine(),platform.machine()),'uid':u.pw_uid,'user':u.pw_name,'home':u.pw_dir,'config_home':os.environ.get('XDG_CONFIG_HOME',''),'state_home':os.environ.get('XDG_STATE_HOME',''),'data_home':os.environ.get('XDG_DATA_HOME',''),'runtime_dir':os.environ.get('XDG_RUNTIME_DIR',''),'tools':{n:shutil.which(n)!=None for n in ['systemctl','loginctl','busctl','podman','ssh','ssh-keygen','bwrap','python3']},'user_manager':probe(['systemctl','--user','show-environment'])[0],'linger':probe(['loginctl','show-user',str(u.pw_uid),'--property=Linger','--value'])[1]=='yes','board':read_model(),'leds':sorted(os.path.basename(p) for p in glob.glob('/sys/class/leds/*')),'led_paths':{os.path.basename(p):os.path.realpath(p) for p in glob.glob('/sys/class/leds/*')}}
+if not f['user_manager']:
+ ok,delegation=probe(['systemctl','show','user@%d.service'%u.pw_uid,'--property=Delegate','--value'])
+ if ok and delegation in ('yes','no'): f['tools']['cgroup_delegation']=delegation=='yes'
 `
 
 const inspectScript = inspectFactsScript + "print(json.dumps(f))\n"

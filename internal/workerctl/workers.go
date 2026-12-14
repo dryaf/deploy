@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/dryaf/deploy/internal/config"
+	"github.com/dryaf/deploy/internal/transport"
 )
 
 // RunWorkers is a human setup guide over the existing worker commands. It owns
@@ -55,74 +57,33 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 			return printWorkersHelp(c.Out)
 		}
 	}
-	v, err := parseWorkers(args, defaults)
+	v, err := parseInvocation(args, defaults, true)
 	if err != nil {
 		return err
 	}
 	inv, err := config.ReadInventory(v.Options.Inventory)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w. Copy examples/workers/monitoring.yaml to server.yaml and edit the hosts, or select an existing inventory with --servers PATH", err)
+		}
 		return err
 	}
 	if inv.Version != 3 {
 		return fmt.Errorf("workers setup tools require version: 3; use deploy server migrate --to-version 3 to review a migration")
 	}
-	server, ok := inv.Servers[v.Server]
-	if !ok || server.Desired == nil || len(workerKinds(*server.Desired)) == 0 {
-		return fmt.Errorf("declare backup_worker and/or notification_worker for %s in server.yaml; see examples/workers", v.Server)
+	v.Server, err = workerServer(inv, v.Server)
+	if err != nil {
+		return err
 	}
+	server := inv.Servers[v.Server]
 	if v.Options.DryRun {
-		var plans []Plan
-		for _, kind := range workerKinds(*server.Desired) {
-			p, err := DeclarationPlan(inv, kind, v.Server, "plan")
-			if err != nil {
-				return err
-			}
-			p.Operation = v.Operation
-			plans = append(plans, p)
-		}
-		if v.Options.JSON {
-			return json.NewEncoder(c.Out).Encode(struct {
-				Version int    `json:"version"`
-				Plans   []Plan `json:"plans"`
-			}{1, plans})
-		}
-		fmt.Fprintln(c.Out, "Offline setup preview; no prompts, SSH, file changes or provider messages.")
-		for _, p := range plans {
-			if err := PrintPlan(c.Out, p, false); err != nil {
-				return err
-			}
-		}
-		return nil
+		return c.previewWorkers(v, inv)
 	}
 	switch v.Operation {
 	case "check":
 		return c.checkWorkers(ctx, v, inv)
 	case "status":
-		if v.Options.JSON {
-			results := map[string]json.RawMessage{}
-			for _, kind := range workerKinds(*server.Desired) {
-				var out bytes.Buffer
-				child := c
-				child.Out = &out
-				if err := child.Run(ctx, kind, []string{"status", v.Server}, v.Options); err != nil {
-					return err
-				}
-				if !json.Valid(out.Bytes()) {
-					return fmt.Errorf("invalid worker status response")
-				}
-				results[kind] = append(json.RawMessage(nil), out.Bytes()...)
-			}
-			return json.NewEncoder(c.Out).Encode(struct {
-				Version int                        `json:"version"`
-				Workers map[string]json.RawMessage `json:"workers"`
-			}{1, results})
-		}
-		for _, kind := range workerKinds(*server.Desired) {
-			if err := c.Run(ctx, kind, []string{"status", v.Server}, v.Options); err != nil {
-				return err
-			}
-		}
-		return nil
+		return c.printStatuses(ctx, inv, v, workerKinds(*server.Desired), true)
 	case "configure":
 		if v.Options.JSON || v.Options.NonInteractive {
 			return fmt.Errorf("workers configure is interactive; use the individual worker configure command for JSON or unattended configuration")
@@ -138,11 +99,14 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 	if c.Prompt == nil {
 		c.Prompt = TerminalPrompt{Input: os.Stdin, Output: c.Err}
 	}
-	if _, err := fmt.Fprintf(c.Out, "Worker setup for %s\nPress Enter for the next step. Type list to choose a different step, status to inspect progress, resume after an interruption, or done to leave.\n", v.Server); err != nil {
+	if _, err := fmt.Fprintf(c.Out, "Worker setup for %s (%s@%s)\n", v.Server, server.User, server.Host); err != nil {
 		return err
 	}
 	next := 0
-	if err := printSetupDefaults(c.Out, *server.Desired); err != nil {
+	if len(server.Desired.MissingInputs()) == 0 {
+		next = 1 // Keep the list and step numbers stable when configuration is complete.
+	}
+	if err := printSetupDefaults(c.Out, v, *server.Desired); err != nil {
 		return err
 	}
 	for {
@@ -162,11 +126,11 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 		}
 		actions := setupActions(*d)
 		if next >= len(actions) {
-			fmt.Fprintf(c.Out, "Guide finished. Check current results with deploy workers status %s.\n", v.Server)
+			fmt.Fprintf(c.Out, "Guide finished. Check current results with %s.\n", workersCommand(v, "status"))
 			return nil
 		}
 		action := actions[next]
-		if _, err := fmt.Fprintf(c.Out, "\nStep %d: %s\n", next+1, action.label); err != nil {
+		if _, err := fmt.Fprintf(c.Out, "\nStep %d of %d: %s\n", next+1, len(actions), action.label); err != nil {
 			return err
 		}
 		verb := ""
@@ -191,7 +155,7 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		if answer == "done" || answer == "0" || answer == "" && verb != "" {
-			fmt.Fprintf(c.Out, "Return with deploy workers setup %s. Inspect progress with deploy workers status %s.\n", v.Server, v.Server)
+			fmt.Fprintf(c.Out, "Return with %s. Inspect progress with %s.\n", workersCommand(v, "setup"), workersCommand(v, "status"))
 			return nil
 		}
 		if answer == "list" {
@@ -231,13 +195,13 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 			fmt.Fprintf(c.Err, "Setup stopped at %q. Follow the reported next action; use the same inventory when resuming.\n", action.label)
 			return err
 		}
-		if action.operation == "configure" {
+		if action.operation == "configure" && needsSetupSummary(*d) {
 			updated, err := config.ReadInventory(v.Options.Inventory)
 			if err != nil {
 				return err
 			}
 			if current := updated.Servers[v.Server].Desired; current != nil {
-				if err := printSetupDefaults(c.Out, *current); err != nil {
+				if err := printSetupDefaults(c.Out, v, *current); err != nil {
 					return err
 				}
 			}
@@ -246,8 +210,17 @@ func (c CLI) runWorkers(ctx context.Context, args []string, defaults Options) er
 	}
 }
 
+func needsSetupSummary(d config.DesiredWorkers) bool {
+	for _, field := range d.MissingInputs() {
+		if credentialName(field) == field {
+			return true
+		}
+	}
+	return false
+}
+
 func printWorkersHelp(out io.Writer) error {
-	_, err := io.WriteString(out, `Usage: deploy workers <setup|check|configure|status|web> SERVER
+	_, err := io.WriteString(out, `Usage: deploy workers <setup|check|configure|status|web> [SERVER]
 
   setup       Follow guided setup through explicit verification and activation
   check       Read-only prerequisite report for the worker and source servers
@@ -255,51 +228,56 @@ func printWorkersHelp(out io.Writer) error {
   status      Inspect all declared workers using their existing status commands
   web         Read-only web overview on the worker host; loopback + SSH tunnel
 
-Use --servers PATH for another inventory. Setup/check/configure/status support
+Omit SERVER when only one host has workers. Use --servers PATH for another inventory.
+Setup/check/configure/status support
 --dry-run for an offline preview; check/status also support --json.
 Setup is interactive and keeps qualification explicit. Web runs locally on the Pi;
 use deploy workers web --help for its listen/refresh options.
-Start with: deploy workers setup manager
-On the Pi: deploy workers web manager (read-only, loopback; remote access through SSH forwarding)
+Start with: deploy workers setup
+On the Pi: deploy workers web (read-only, loopback; remote access through SSH forwarding)
 `)
 	return err
 }
 
-func parseWorkers(args []string, defaults Options) (Invocation, error) {
-	// Reuse short-command option parsing while keeping setup/check outside the
-	// legacy worker dispatch and its reserved server aliases.
-	translated := append([]string(nil), args...)
-	operation := ""
-	for i := 0; i < len(translated); i++ {
-		if translated[i] == "--servers" {
-			i++
-			continue
+// A host with several worker roles still counts as a single choice. Never
+// silently substitute a different host for an explicitly supplied alias.
+func workerServer(inv config.ServerInventory, requested string) (string, error) {
+	return chooseHost(WorkerHosts(inv), requested, "worker")
+}
+
+func BackupHost(inv config.ServerInventory, requested string) (string, error) {
+	var names []string
+	for name, s := range inv.Servers {
+		if s.BackupWorker != nil || s.Desired != nil && s.Desired.Backup != nil {
+			names = append(names, name)
 		}
-		if strings.HasPrefix(translated[i], "-") {
-			continue
+	}
+	return chooseHost(names, requested, "backup")
+}
+
+func chooseHost(names []string, requested, role string) (string, error) {
+	for _, name := range names {
+		if name == requested {
+			return name, nil
 		}
-		operation = translated[i]
-		switch operation {
-		case "setup":
-			translated[i] = "apply"
-		case "check":
-			translated[i] = "plan"
-		case "configure", "status":
-		default:
-			return Invocation{}, fmt.Errorf("usage: deploy workers <setup|check|configure|status> SERVER")
+	}
+	if len(names) == 0 {
+		if role == "backup" {
+			return "", fmt.Errorf("no backup worker found. Declare backup_worker.sources in the inventory first")
 		}
-		break
+		return "", fmt.Errorf("no worker host found. Add backup_worker, monitor_worker or notification_worker to a server in the inventory")
 	}
-	v, err := Parse(translated, defaults)
-	if err != nil || operation == "" || v.Server == "" || v.Options.TestProvider != "" {
-		return v, fmt.Errorf("usage: deploy workers <setup|check|configure|status> SERVER [--servers PATH] [--dry-run]")
+	sort.Strings(names)
+	if requested != "" {
+		return "", fmt.Errorf("%q is not a %s host. Choose from %s", requested, role, strings.Join(names, ", "))
 	}
-	// Parse accepts a sole server word; this group always requires an operation.
-	if (operation == "setup" && v.Operation != "apply") || (operation == "check" && v.Operation != "plan") || (operation == "configure" || operation == "status") && v.Operation != operation {
-		return v, fmt.Errorf("workers operation requires a server alias")
+	if len(names) > 1 {
+		if role == "backup" {
+			return "", fmt.Errorf("choose a backup host from %s. Use backup NAME or restore --worker NAME", strings.Join(names, ", "))
+		}
+		return "", fmt.Errorf("specify a %s host. Choose from %s", role, strings.Join(names, ", "))
 	}
-	v.Operation = operation
-	return v, nil
+	return names[0], nil
 }
 
 func workerKinds(d config.DesiredWorkers) []string {
@@ -340,12 +318,61 @@ type setupAction struct {
 
 var errSetupObservationsPending = errors.New("setup observations remain pending")
 
+func (c CLI) previewWorkers(v Invocation, inv config.ServerInventory) error {
+	server := inv.Servers[v.Server]
+	var plans []Plan
+	for _, kind := range workerKinds(*server.Desired) {
+		operation := v.Operation
+		switch operation {
+		case "quick", "setup":
+			operation = "apply"
+		case "check":
+			operation = "plan"
+		}
+		p, err := DeclarationPlan(inv, kind, v.Server, operation)
+		if err != nil {
+			return err
+		}
+		p.Operation = v.Operation
+		if v.Operation == "check" {
+			p.Actions = []string{"check worker and source prerequisites without changing services"}
+		}
+		plans = append(plans, p)
+	}
+	if v.Options.JSON {
+		return json.NewEncoder(c.Out).Encode(struct {
+			Version int    `json:"version"`
+			Plans   []Plan `json:"plans"`
+		}{1, plans})
+	}
+	if v.Operation == "setup" || v.Operation == "quick" {
+		return printSetupPreview(c.Out, v, server)
+	}
+	fmt.Fprintln(c.Out, "Offline preview. No connection or changes made.")
+	for _, p := range plans {
+		if err := PrintPlan(c.Out, p, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Monitoring coordinates backup installation only through a shared alert
+// worker. Without alerts, each worker owns its own installation.
+func setupCoordinators(d config.DesiredWorkers) []string {
+	if d.Notification == nil {
+		return workerKinds(d)
+	}
+	return []string{setupPrimaryWorker(d)}
+}
+
 func setupActions(d config.DesiredWorkers) []setupAction {
-	a := []setupAction{{label: "Configure missing details and choose backup retention", operation: "configure"}, {label: "Check worker and source prerequisites (read-only)", operation: "check"}}
-	primary := setupPrimaryWorker(d)
-	a = append(a, setupAction{"Apply settings and stage services", "apply", primary})
+	a := []setupAction{{label: "Fill in missing settings", operation: "configure"}, {label: "Check worker and source prerequisites (read-only)", operation: "check"}}
+	for _, kind := range setupCoordinators(d) {
+		a = append(a, setupAction{"Apply settings and stage " + kind, "apply", kind})
+	}
 	if d.Notification != nil && config.WorkerEnabled(d.Notification.Enabled) {
-		a = append(a, setupAction{"Send one test alert to the configured primary destination", "test", "notification-worker"}, setupAction{"Record actual alert checks (qualification)", "qualify", "notification-worker"}, setupAction{"Apply recorded checks to enable eligible delivery", "apply", primary})
+		a = append(a, setupAction{"Send one test alert to the configured primary destination", "test", "notification-worker"}, setupAction{"Record actual alert checks (qualification)", "qualify", "notification-worker"}, setupAction{"Apply recorded checks to enable eligible delivery", "apply", setupPrimaryWorker(d)})
 	}
 	if d.Backup != nil && config.WorkerEnabled(d.Backup.Enabled) {
 		a = append(a, setupAction{"Start one manual backup", "run", "backup-worker"})
@@ -377,14 +404,16 @@ func (c CLI) runSetupAction(ctx context.Context, v Invocation, inv config.Server
 	}
 	switch action.operation {
 	case "configure":
-		return c.configureWorkers(ctx, v, inv)
+		return c.configure(ctx, "workers", v, inv)
 	case "check":
 		return c.checkWorkers(ctx, v, inv)
 	case "status":
 		return c.RunWorkers(ctx, []string{"status", v.Server}, v.Options)
 	default:
-		if _, err := fmt.Fprintf(c.Out, "\nRunning: deploy %s %s %s\n", action.worker, action.operation, v.Server); err != nil {
-			return err
+		if !c.everyday {
+			if _, err := fmt.Fprintf(c.Out, "\nRunning: deploy %s %s %s\n", action.worker, action.operation, v.Server); err != nil {
+				return err
+			}
 		}
 		if action.operation == "qualify" || action.operation == "test" {
 			// These operations do not start a link. Capture their structured result
@@ -402,7 +431,7 @@ func (c CLI) runSetupAction(ctx context.Context, v Invocation, inv config.Server
 				}
 				return fmt.Errorf("setup result is unconfirmed; inspect worker status before continuing")
 			}
-			if writeErr := printControlResult(c.Out, v.Server, action.worker, result); writeErr != nil {
+			if writeErr := c.showResult(v, action.worker, result); writeErr != nil {
 				return writeErr
 			}
 			if err != nil {
@@ -423,20 +452,82 @@ func (c CLI) runSetupAction(ctx context.Context, v Invocation, inv config.Server
 	}
 }
 
-func printSetupDefaults(out io.Writer, d config.DesiredWorkers) error {
+func commandPrefix(options Options) string { return CommandPrefix(options.Inventory) }
+
+// CommandPrefix keeps suggested commands on the selected inventory.
+func CommandPrefix(inventory string) string {
+	command := "deploy"
+	if inventory != "" && inventory != "server.yaml" {
+		command += " --servers " + transport.ShellQuote(inventory)
+	}
+	return command
+}
+
+func workersCommand(v Invocation, operation string) string {
+	return commandPrefix(v.Options) + " workers " + operation + " " + v.Server
+}
+
+func printSetupPreview(out io.Writer, v Invocation, s config.ServerConfig) error {
+	if err := guidedSetupSupport(*s.Desired, v.Server); err != nil {
+		return err
+	}
 	var text strings.Builder
+	fmt.Fprintf(&text, "Offline setup preview for %s (%s@%s)\n", v.Server, s.User, s.Host)
+	if err := printSetupDefaults(&text, v, *s.Desired); err != nil {
+		return err
+	}
+	if missing := s.Desired.MissingInputs(); len(missing) > 0 {
+		fmt.Fprintln(&text, "\nSetup will ask for")
+		for _, field := range missing {
+			fmt.Fprintln(&text, "  -", prerequisiteName(field))
+		}
+	}
+	fmt.Fprintln(&text, "\nNo connections or changes made. Setup checks the hosts before staging services.")
+	fmt.Fprintln(&text, "You confirm live tests and activation separately.")
+	next := workersCommand(v, "setup")
+	if v.Operation == "quick" {
+		next = commandPrefix(v.Options) + " setup " + v.Server
+	}
+	fmt.Fprintln(&text, "To continue, run", next)
+	_, err := io.WriteString(out, text.String())
+	return err
+}
+
+func printSetupDefaults(out io.Writer, v Invocation, d config.DesiredWorkers) error {
+	var text strings.Builder
+	if n := d.Notification; n != nil && len(n.Providers) > 0 {
+		var providers []string
+		for name := range n.Providers {
+			providers = append(providers, name)
+		}
+		sort.Strings(providers)
+		fmt.Fprintln(&text, "Alerts:", strings.Join(providers, ", "))
+	}
 	if m := d.Monitor; m != nil {
-		fmt.Fprintf(&text, "\nMonitoring: %d hosts, %d additional probes, every %s; %s history\n", len(m.Targets), len(m.Probes), m.Interval, m.History.Retention)
+		targets := m.Targets
+		if config.WorkerEnabled(m.Local) {
+			targets = append([]string{"this worker"}, targets...)
+		}
+		if len(targets) > 0 {
+			fmt.Fprintf(&text, "Monitoring: %s every %s\n", strings.Join(targets, ", "), m.Interval)
+		}
+		if len(m.Probes) > 0 {
+			fmt.Fprintf(&text, "Monitoring probes: %d\n", len(m.Probes))
+		}
 	}
 	if b := d.Backup; b != nil {
-		fmt.Fprintf(&text, "\nBackups: %s, timezone %s, freshness %s\n", b.Schedule, b.Timezone, b.Freshness)
+		fmt.Fprintf(&text, "Backups: %s (%s)", b.Schedule, b.Timezone)
+		if len(b.Sources) > 0 {
+			fmt.Fprintf(&text, " from %s", strings.Join(b.Sources, ", "))
+		}
+		fmt.Fprintln(&text)
 		if b.Storage.Path != "" {
 			fmt.Fprintf(&text, "Archive: %s\n", b.Storage.Path)
 		} else {
 			fmt.Fprintln(&text, "Archive: the worker account's home/XDG data directory")
 		}
 		if b.Retention == nil {
-			fmt.Fprintln(&text, "Retention: keep everything; automatic cleanup is off")
+			fmt.Fprintln(&text, "Retention: keep everything. To set a limit, run", workersCommand(v, "configure"))
 		} else {
 			fmt.Fprintf(&text, "Retention: protect the latest %d backups per instance", b.Retention.KeepLast)
 			if b.Retention.MaxAge != "" {
@@ -457,16 +548,12 @@ func (c CLI) configureWorkers(ctx context.Context, v Invocation, inv config.Serv
 	if err != nil {
 		return err
 	}
-	for _, kind := range workerKinds(*inv.Servers[v.Server].Desired) {
-
-		if edit.Mode&0200 == 0 && len(MissingForWorker(kind, *inv.Servers[v.Server].Desired)) == 0 {
-			continue
-		}
-		if err := c.Run(ctx, kind, []string{"configure", v.Server}, v.Options); err != nil {
+	if len(inv.Servers[v.Server].Desired.MissingInputs()) != 0 {
+		if err := c.configure(ctx, "workers", v, inv); err != nil {
 			return err
 		}
 		if edit.Mode&0200 == 0 {
-			// A candidate needs an explicit save before another worker edit.
+			// Keep stdout as one complete candidate for redirection.
 			return nil
 		}
 	}

@@ -119,13 +119,20 @@ func TestBackupSharedKeyRotation(t *testing.T) {
 		}
 		return nil
 	}
-	prepare := workerLifecycleRequest{Operation: "rotate-key-prepare", Source: source.Alias}
+	prepare := workerLifecycleRequest{Operation: "rotate-key-prepare", Source: source.Alias,
+		Endpoint: &rotationEndpoint{Host: source.Host, User: source.User, Port: source.Port}}
 	testutil.Must(t, workerLifecycleUsing(home, prepare, qualify))
 	var j workerLifecycleJournal
 	testutil.Must(t, root.ReadJSON(".local/state/deploy/backup-worker/lifecycle.json", &j))
 	if j.NotificationOwner == nil || j.Schema != 2 || j.Stage != "prepared" {
 		t.Fatal("rotation did not pin shared owner")
 	}
+	changed := prepare
+	changed.Endpoint = &rotationEndpoint{Host: source.Host, User: source.User, Port: source.Port + 1}
+	if err = workerLifecycleUsing(home, changed, qualify); err == nil || !strings.Contains(err.Error(), "inventory changed") {
+		t.Fatal("resumed rotation with changed administrator", err)
+	}
+	testutil.Must(t, workerLifecycleUsing(home, prepare, qualify))
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(j.PublicKey))
 	testutil.Must(t, err)
 	finish := workerLifecycleRequest{Operation: "rotate-key-finish", Source: source.Alias, Results: []deploysource.SourceEnrollmentResult{{SourceID: source.SourceID, WorkerID: c.WorkerID, Fingerprint: ssh.FingerprintSHA256(key)}}}

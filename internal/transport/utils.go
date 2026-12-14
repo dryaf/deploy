@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -27,13 +28,15 @@ func GetSSHBaseArgs(env config.Environment) []string {
 	args = append(args, "-o", "BatchMode=yes")
 	args = append(args, "-o", fmt.Sprintf("ConnectTimeout=%d", max(1, int(config.Budget(env.Timeouts.Connect, "10s").Seconds()))), "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3", "-o", "StrictHostKeyChecking=yes")
 	args = append(args, "-o", "ControlPersist=5m")
-	args = append(args, "-o", fmt.Sprintf("ControlPath=%s", socketPath))
+	args = append(args, "-o", "ControlPath="+strconv.Quote(socketPath))
 	if env.KnownHostsFile != "" {
-		args = append(args, "-o", "UserKnownHostsFile="+env.KnownHostsFile)
+		args = append(args, "-o", "UserKnownHostsFile="+strconv.Quote(env.KnownHostsFile))
 	}
 
 	if env.SSHKey != "" {
-		args = append(args, "-i", env.SSHKey)
+		// A selected identity must not fall back to unrelated agent keys.
+		// Matching agent keys can still unlock an encrypted explicit identity.
+		args = append(args, "-o", "IdentitiesOnly=yes", "-i", env.SSHKey)
 	}
 	args = append(args, "-p", fmt.Sprintf("%d", config.SSHPort(env)))
 	args = append(args, fmt.Sprintf("%s@%s", env.User, env.Host))

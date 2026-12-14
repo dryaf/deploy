@@ -197,7 +197,7 @@ func bootstrapGateway(ctx context.Context, state, operation string, c Config, fa
 		if err = boundary("staging"); err != nil {
 			return b, err
 		}
-		s, e := openStoreWithBootstrap(filepath.Join(filepath.Dir(state), stage), c, true, nil, false, b.Identity, "", &b)
+		s, e := openStore(filepath.Join(filepath.Dir(state), stage), c, storeAdmission{create: true, expected: b.Identity, bootstrap: &b})
 		if e != nil {
 			return b, e
 		}
@@ -267,7 +267,7 @@ func OpenBootstrapVerification(state string, c Config, expected protocol.Identit
 	if b.Identity != expected {
 		return nil, fmt.Errorf("gateway bootstrap identity changed")
 	}
-	s, err := openStoreWithBootstrap(state, c, false, nil, true, expected, "", &b)
+	s, err := openStore(state, c, storeAdmission{expected: expected, bootstrap: &b})
 	if err == nil {
 		s.installationRevision = revision
 	}

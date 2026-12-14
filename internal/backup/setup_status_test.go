@@ -148,3 +148,37 @@ func TestDeclarativeBackupStatusRefusesDriftAndDoesNotRecreateState(t *testing.T
 		})
 	}
 }
+
+func TestBackupAttemptHistoryIsDisplayOnly(t *testing.T) {
+	home, state, _ := setupObservationFixture(t)
+	now := time.Now().UTC()
+	success := WorkerRun{ConfigHash: strings.Repeat("a", 64), StartedAt: now.Add(-3 * time.Minute), FinishedAt: now.Add(-2 * time.Minute), Complete: true, Captured: 1}
+	testutil.Must(t, state.put("run", success))
+	run := WorkerRun{ConfigHash: success.ConfigHash, StartedAt: now.Add(-time.Minute)}
+	id, err := admitWorkerRun(t.Context(), state, run)
+	testutil.Must(t, err)
+	check := func(want string) {
+		t.Helper()
+		o, err := InspectSetup(t.Context(), home)
+		testutil.Must(t, err)
+		if o.RecentSuccessfulBackup || o.LastSuccessfulRun == nil || !o.LastSuccessfulRun.Equal(success.FinishedAt) || o.LatestAttempt == nil || o.LatestAttempt.State != want {
+			t.Fatalf("status = %+v, attempt %+v", o, o.LatestAttempt)
+		}
+		data, _ := json.Marshal(o)
+		if strings.Contains(string(data), "sensitive") {
+			t.Fatal("exposed unfiltered failure text")
+		}
+	}
+	check("unfinished")
+	run.FinishedAt = now
+	run.Failures = map[string]string{"source": "sensitive path"}
+	testutil.Must(t, finishWorkerRun(state, run, id))
+	check("failed")
+	success.ConfigHash = "other"
+	testutil.Must(t, state.put("last_successful_run", success))
+	o, err := InspectSetup(t.Context(), home)
+	testutil.Must(t, err)
+	if o.LastSuccessfulRun != nil {
+		t.Fatal("old policy reported as current")
+	}
+}

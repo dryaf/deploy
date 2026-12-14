@@ -98,17 +98,7 @@ func (i managedInstaller) probeDeliveryPause(ctx context.Context, d *safefs.Dire
 		probe = i.commandPauseProbe
 		capability = "__managed-command-pause-probe"
 	}
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, capability)
-		}
-	}
-	for _, binary := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, binary.name, binary.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe(capability, probe).checkPair(ctx, d, m)
 }
 
 // A paused runtime can retain active generations only under the exact completed

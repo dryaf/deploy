@@ -194,7 +194,7 @@ func testBackupPolicyPublication(t *testing.T, change string) {
 				bin := t.TempDir()
 				proof, err := json.Marshal(workerSelfTestResult{Schema: 1, Architecture: runtime.GOARCH, Isolated: true, HelperSHA256: r.Declaration.HelperSHA256})
 				testutil.Must(t, err)
-				podman := "#!/bin/sh\ncase \"$1\" in\n pull) test \"$2\" = --policy=missing || { echo offline-preloaded-image >&2; exit 88; }; exit 0;;\n run) for expected in --userns=keep-id --user=" + fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()) + " --cap-drop=all --security-opt=no-new-privileges --security-opt=seccomp=unconfined \"--security-opt=unmask=/proc/*\" --read-only --network=none; do found=false; for actual in \"$@\"; do [ \"$actual\" != \"$expected\" ] || found=true; done; $found || exit 89; done; printf '%s\\n' '" + string(proof) + "';;\n *) exit 1;;\nesac\n"
+				podman := "#!/bin/sh\ncase \"$1\" in\n image) test \"$2\" = exists || exit 88; exit 0;;\n pull) echo offline-preloaded-image >&2; exit 88;;\n run) for expected in --userns=keep-id --user=" + fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()) + " --cap-drop=all --security-opt=no-new-privileges --security-opt=seccomp=unconfined \"--security-opt=unmask=/proc/*\" --read-only --network=none; do found=false; for actual in \"$@\"; do [ \"$actual\" != \"$expected\" ] || found=true; done; $found || exit 89; done; printf '%s\\n' '" + string(proof) + "';;\n *) exit 1;;\nesac\n"
 				testutil.Must(t, os.WriteFile(filepath.Join(bin, "podman"), []byte(podman), 0700))
 				generator := filepath.Join(bin, "quadlet-fixture")
 				testutil.Must(t, os.WriteFile(generator, []byte("#!/bin/sh\nfor f in \"$QUADLET_UNIT_DIRS\"/*.container; do\n n=${f##*/}; n=${n%.container}; printf '%s\\n' \"---$n.service---\"\ndone\n"), 0700))

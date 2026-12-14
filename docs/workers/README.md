@@ -7,7 +7,11 @@ policy updates and general composition remain deferred. See the
 [first-release scope](../plans/first-release.md).
 
 For a first installation, follow [getting started](../getting-started.md) and run
-`deploy workers setup SERVER`. The [guided setup](setup.md) combines the existing
+`deploy workers setup`. With multiple worker hosts, specify the name as in
+`deploy workers setup manager`. Version 3 defaults to SSH user `deploy` on port
+22. Set `user` and `ssh_port` per host to override them.
+
+The [guided setup](setup.md) combines the existing
 commands into a step-by-step flow, with one read-only prerequisite report and
 plain input/qualification prompts. Defaults and admission rules stay explicit.
 This guide is a reference for short commands, configuration changes and lifecycle
@@ -519,6 +523,15 @@ sending and installs no direct notifier or provider-test units. Pending incident
 messages remain in the backup outbox. This first result is
 `qualification_required`, not an operational notification route.
 
+Backup alerts carry frozen incident context even when commands are disabled. The
+default producer enrollment accepts that metadata without enabling command intake
+or installing a receiver. An explicit `producers.backup-worker` policy must retain
+`interactive_context: true` and include `incident` in `context_kinds`; otherwise
+compilation refuses a contract that would reject the producer's alerts. Existing
+enrollments still require their supported policy-update and qualification workflow;
+their retained authority is not silently rewritten.
+The backup producer uses ordinary subject health and must keep `policy_health: false`: it does not emit the policy-health fault revisions used by monitoring.
+
 ## Verification and activation
 
 Record completed observations with `notification-worker qualify manager`. For each
@@ -657,8 +670,17 @@ source restrictions, monitoring requirements and any shared reporting owner befo
 enabling schedule units. A retained intent reconciles lost activation replies.
 Completed retries inspect enabled/active units without restarting them. Changed
 credentials, incomplete evidence or a stopped previously activated unit require
-review. Pending activation prevents setup updates, key rotation, removal or a new
-qualification report from changing its pins.
+review. Pending activation blocks setup updates, key rotation and removal.
+If the last successful run ages beyond one hour during an interruption, use
+`deploy backup-worker run manager` to refresh it. If qualification expires,
+repeat `deploy backup-worker qualify manager` for the same installation. The
+worker checks the original policy, runtime, units, source keys and private inputs
+before accepting evidence. Once the checks pass, repeat
+`deploy backup-worker activate manager`.
+
+An applied update that changes only the source's SSH trust file also stages
+the schedule again. Run qualification and activation for the new installation
+revision. Retrying an unchanged apply preserves the current revision.
 
 To change monitoring destinations, save the new HTTPS URLs in private target files
 and update `backup_worker.monitoring.backup_ping_url_file` and/or
@@ -785,7 +807,8 @@ The backup reporting route must occur in the producer's allowed routes. Changing
 an enrolled producer's policy remains an explicit migration.
 
 Standalone `backup-worker uninstall` uses the retained stop/revoke/remove
-transaction. It verifies source administrator endpoints, revokes source access,
+transaction. It verifies every source administrator endpoint before stopping
+services, revokes source access,
 and removes only owned files. Repeating an interrupted uninstall reconciles the
 same operation. Archives and lifecycle history remain; reinstallation requires
 explicit reenrollment. Pending shared ownership still requires its domain removal

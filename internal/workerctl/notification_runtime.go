@@ -101,7 +101,17 @@ func CompileNotification(d config.DesiredWorkers, f TargetFacts, paths ResolvedP
 			if err != nil {
 				return result, fmt.Errorf("backup freshness unavailable")
 			}
-			policies["backup-worker"] = config.ProducerDeclaration{Routes: []string{backup.Notifications.Route}, MaxSilenceSeconds: 120, MaxEvidenceSeconds: int(freshness / time.Second), MaxMessages: min(1000, n.Limits.MaxMessages), PolicyHealth: true}
+			// Backup freezes incident context with each alert independently of
+			// command intake. Enroll that metadata contract even for delivery-only
+			// gateways; this does not install a receiver or grant commands.
+			policies["backup-worker"] = config.ProducerDeclaration{Routes: []string{backup.Notifications.Route}, MaxSilenceSeconds: 120, MaxEvidenceSeconds: int(freshness / time.Second), MaxMessages: min(1000, n.Limits.MaxMessages), InteractiveContext: true, ContextKinds: []string{"incident"}}
+		}
+		p := policies["backup-worker"]
+		if !p.InteractiveContext || !slices.Contains(p.ContextKinds, "incident") {
+			return result, fmt.Errorf("backup reporting requires interactive_context with context_kinds including incident; command intake remains separately controlled")
+		}
+		if p.PolicyHealth {
+			return result, fmt.Errorf("backup reporting does not emit policy-health fault revisions; set its producer policy_health to false")
 		}
 	}
 	if monitor := d.Monitor; monitor != nil && config.WorkerEnabled(monitor.Enabled) && config.WorkerEnabled(monitor.Notifications.Enabled) && monitor.Notifications.Worker != "" {

@@ -49,6 +49,10 @@ func DoStatus(envName string) {
 
 func DoSystemStats(envName string) {
 	cfg, env := LoadEnv(envName)
+	if ui.DryRun {
+		ui.LogInfo("[DRY] Inspect system stats for %s (%s)", envName, env.Host)
+		return
+	}
 	if cfg.Deployment.Mode == config.ModeImage || cfg.Deployment.Mode == config.ModeBinary {
 		n, err := config.Normalize(cfg, envName)
 		if err != nil {
@@ -235,6 +239,10 @@ func DoSystemUpdates(envName, action string) {
 		ui.LogFatal("Invalid action. Use 'status', 'enable', or 'disable'.")
 	}
 
+	if ui.DryRun {
+		ui.LogInfo("[DRY] System updates %s for %s (%s)", action, envName, env.Host)
+		return
+	}
 	if err := transport.RunSSH(env, script); err != nil {
 		ui.LogFatal("Failed to perform upgrades action: %v", err)
 	}

@@ -1,9 +1,23 @@
 # Roadmap
 
-Updated 2026-11-18. This is the current list of unfinished work. Implementation
+Updated 2026-12-12. This is the current list of unfinished work. Implementation
 resumed after the step-49 checkpoint. [Progress checkpoint](../progress.md) records
 the integrated source, isolated work in progress, test evidence and resume steps.
 Lasting behavior belongs in user guides and design references.
+
+## Current priority
+
+Feature work is frozen for the first release. Focus on simpler setup, useful
+defaults, clear recovery instructions and verification of existing workflows.
+Keep optional settings out of the first run. Preserve explicit choices for
+which data to back up, where alerts go, deletion and activation.
+
+Follow the [UX implementation masterplan](plans/ux-simplicity.md) in order.
+Start with preview safety, then make it possible to extend an existing project
+without editing YAML. The plan tracks the 9/10 usability goal separately from
+software verification and live qualification.
+
+## Release progress
 
 The README, getting-started flow and primary YAML examples now share the Pi/server
 workflow. An annotated supported reference accompanies the minimal guided sample;

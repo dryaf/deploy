@@ -189,7 +189,7 @@ func checkUninstallAfterRotation(t *testing.T, home string, root *safefs.Directo
 		testutil.Must(t, safefs.DecodeJSON(out, &journal, safefs.MaxRecordBytes))
 		return journal
 	}
-	if journal := request(workerLifecycleRequest{Operation: "uninstall-prepare"}); journal.Operation != "uninstall" || journal.Stage != "prepared" {
+	if journal := request(workerLifecycleRequest{Operation: "uninstall-prepare", RemovalTargets: installedRemovalTargets(c)}); journal.Operation != "uninstall" || journal.Stage != "prepared" {
 		t.Fatalf("not prepared: %+v", journal)
 	}
 	if err = exec.Command("systemctl", "--user", "is-active", "--quiet", "deploy-backup.timer").Run(); err == nil {
@@ -202,7 +202,7 @@ func checkUninstallAfterRotation(t *testing.T, home string, root *safefs.Directo
 	if journal := request(finish); journal.Stage != "complete" {
 		t.Fatal("uninstall did not complete")
 	}
-	if journal := request(workerLifecycleRequest{Operation: "uninstall-prepare"}); journal.Stage != "complete" {
+	if journal := request(workerLifecycleRequest{Operation: "uninstall-prepare", RemovalTargets: installedRemovalTargets(c)}); journal.Stage != "complete" {
 		t.Fatal("uninstall retry was not idempotent")
 	}
 	for name := range setup.OwnedFiles {

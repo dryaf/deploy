@@ -10,6 +10,7 @@ import (
 
 	"github.com/dryaf/deploy/internal/config"
 	"github.com/dryaf/deploy/internal/safefs"
+	"github.com/dryaf/deploy/internal/transport"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,6 +33,13 @@ func OpenInventoryEdit(file string) (*InventoryEdit, error) {
 	defer dir.Close()
 	f, err := dir.Open(filepath.Base(absolute), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
+		// A normal copy under umask 002 is group-writable. Offer a specific
+		// remedy for an owned file without weakening the safe-open checks.
+		if info, e := os.Lstat(absolute); e == nil && info.Mode().IsRegular() && info.Mode().Perm()&0022 != 0 {
+			if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Uid == uint32(os.Getuid()) && stat.Nlink == 1 {
+				return nil, fmt.Errorf("other users can edit the inventory. To restrict writes to your account, run chmod go-w -- %s and retry", transport.ShellQuote(absolute))
+			}
+		}
 		return nil, err
 	}
 	defer f.Close()

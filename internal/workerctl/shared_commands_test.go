@@ -106,12 +106,12 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 				}
 				l.scopeInspect = func(_, op, _, _ string) (string, bool, error) { pin := receipts[op]; return pin, pin != "", nil }
 				l.delivery.scopeInspect = l.scopeInspect
-				result, handled, err := reconcileSharedCommands(ctx, f.r, f.paths, "/helper", l)
+				result, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", result, err)
 					}
-					result, handled, err = reconcileSharedCommands(ctx, f.r, f.paths, "/helper", l)
+					result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || result.State != "verification" || calls != 1 {
 					t.Fatal(result, handled, err, calls)
@@ -125,7 +125,7 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 				if string(saved) != string(original) {
 					t.Fatal("original producer enrollment changed")
 				}
-				_, _, err = reconcileSharedCommands(ctx, f.r, f.paths, "/helper", l)
+				_, _, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				testutil.Must(t, err)
 				if calls != 1 {
 					t.Fatal("replayed completed enrollment")
@@ -136,12 +136,12 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 				f.r.Desired.Notification.Commands.Permissions = []config.PermissionDeclaration{{Actor: "987", Conversation: "new-ops", Worker: "renamed", Permissions: rights, Scope: config.PermissionScope{WholeWorker: true}}}
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				result, handled, err = reconcileSharedCommandPolicy(ctx, f.r, f.paths, "/helper", l)
+				result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("policy boundary missed", result, err)
 					}
-					result, handled, err = reconcileSharedCommandPolicy(ctx, f.r, f.paths, "/helper", l)
+					result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || result.State != "verification" || calls != 2 {
 					t.Fatal(result, handled, err, calls)
@@ -149,7 +149,7 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 				testutil.Must(t, safefs.DecodeJSON(raw, &input, maxControlFrame))
 				testutil.Must(t, verifyReservedConsumerInput(f.r, f.paths, f.d, f.journal(t), input, f.reservation))
 				testutil.Must(t, verifySharedLimitsReceipt(f.d, f.journal(t), f.o.Manifest, l.scopeInspect))
-				_, _, err = reconcileSharedCommandPolicy(ctx, f.r, f.paths, "/helper", l)
+				_, _, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				testutil.Must(t, err)
 				if calls != 2 {
 					t.Fatal("replayed completed policy")
@@ -160,12 +160,12 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 					f.r.Desired.Notification.Commands.Enabled = enabled
 					f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 					testutil.Must(t, err)
-					result, handled, err = reconcileSharedCommandActivity(ctx, f.r, f.paths, "/helper", l)
+					result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 					if boundary != "none" {
 						if !errors.Is(err, stop) || !handled {
 							t.Fatal("activity boundary missed", enabled, result, err)
 						}
-						result, handled, err = reconcileSharedCommandActivity(ctx, f.r, f.paths, "/helper", l)
+						result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 					}
 					if err != nil || !handled || result.State != "verification" || calls != 3+n {
 						t.Fatal(result, handled, err, calls)
@@ -173,7 +173,7 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 					testutil.Must(t, safefs.DecodeJSON(raw, &input, maxControlFrame))
 					testutil.Must(t, verifyReservedConsumerInput(f.r, f.paths, f.d, f.journal(t), input, f.reservation))
 					testutil.Must(t, verifySharedLimitsReceipt(f.d, f.journal(t), f.o.Manifest, l.scopeInspect))
-					_, _, err = reconcileSharedCommandActivity(ctx, f.r, f.paths, "/helper", l)
+					_, _, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 					testutil.Must(t, err)
 					if calls != 3+n {
 						t.Fatal("replayed completed activity")
@@ -189,12 +189,12 @@ func TestSharedCommandsEnrollExistingReservation(t *testing.T) {
 				f.r.Inputs = nil
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				result, handled, err = reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l)
+				result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("provider boundary missed", result, err)
 					}
-					result, handled, err = reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l)
+					result, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || result.State != "verification" || calls != 5 {
 					t.Fatal(result, handled, err, calls)

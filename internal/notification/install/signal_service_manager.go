@@ -75,6 +75,17 @@ var signalServiceFixedProperties = map[string]string{
 	"KillMode": "control-group", "SendSIGKILL": "yes", "RemainAfterExit": "no", "Delegate": "no", "TimeoutStopUSec": "35s",
 }
 
+// These array formatters omit empty values even with systemctl show --all.
+// Never normalize scalar omissions or overwrite a nonempty array: both must
+// still be rejected by the caller's exact property/profile validation.
+func normalizeSystemctlEmptyArrays(props map[string]string) {
+	for _, key := range []string{"ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload", "ExecCondition", "EnvironmentFiles"} {
+		if _, ok := props[key]; !ok {
+			props[key] = ""
+		}
+	}
+}
+
 func (u userSignalServiceManager) snapshot(ctx context.Context, m SignalServiceManifest) (map[string]string, signalServiceState, error) {
 	return u.snapshotUnit(ctx, signalServiceUnit, m.Spec.UnitDirectory)
 }
@@ -102,6 +113,10 @@ func (u userSignalServiceManager) snapshotUnit(ctx context.Context, unit, direct
 		}
 		props[k] = v
 	}
+	// systemctl's formatters omit empty command arrays and EnvironmentFiles
+	// entirely, even with --all. Nonempty values are printed and remain forbidden
+	// below; all scalar properties must still be present to establish unit state.
+	normalizeSystemctlEmptyArrays(props)
 	if len(props) != len(keys) {
 		return nil, out, fmt.Errorf("incomplete Signal verifier manager state")
 	}

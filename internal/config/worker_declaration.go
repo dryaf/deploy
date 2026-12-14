@@ -105,7 +105,19 @@ type ProviderDeclaration struct {
 
 type ProviderDeclarations map[string]ProviderDeclaration
 
+type providerFieldError struct {
+	line, column int
+	error
+}
+
 func (p *ProviderDeclarations) UnmarshalYAML(n *yaml.Node) error {
+	if err := p.decodeProviders(n); err != nil {
+		return &providerFieldError{n.Line, n.Column, err}
+	}
+	return nil
+}
+
+func (p *ProviderDeclarations) decodeProviders(n *yaml.Node) error {
 	result := ProviderDeclarations{}
 	switch n.Kind {
 	case yaml.SequenceNode:

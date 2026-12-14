@@ -20,6 +20,7 @@ type ActivationResult struct {
 	Unchanged bool   `json:"unchanged"`
 }
 type declaredActivation struct {
+	Revision uint64   `json:"revision,omitempty"`
 	Version  int      `json:"version"`
 	Desired  string   `json:"desired"`
 	Runtime  string   `json:"runtime"`
@@ -57,6 +58,40 @@ func requireNoPendingDeclaredActivation(s *backupState) error {
 	return nil
 }
 
+// Only evidence collection may proceed during activation. Keep the setup
+// lease, original declaration, runtime, units and qualification inputs pinned.
+// In particular, a missing or mismatched record is never an expired proof.
+func pendingActivationEvidence(s *backupState, j WorkerSetupJournal, c WorkerInstallation, observed SetupObservation) (*declaredActivation, WorkerQualification, error) {
+	var a declaredActivation
+	var proof WorkerQualification
+	err := s.get("declared_activation", &a)
+	if err == sql.ErrNoRows || err == nil && a.Version == 1 && a.Complete {
+		return nil, proof, nil
+	}
+	if err != nil {
+		return nil, proof, err
+	}
+	owner, err := currentSharedBackupOwner(s)
+	if err != nil {
+		return nil, proof, err
+	}
+	if a.Version != 1 || a.Revision != j.ActivationRevision || observed.Installation != "staged-awaiting-qualification" || a.Desired != observed.DesiredHash ||
+		a.Runtime != notify.Hash(c) || notify.Hash(a.Units) != notify.Hash(workerPolicyActivationUnits(c, owner != nil)) {
+		return nil, proof, fmt.Errorf("pending activation differs from the installed worker")
+	}
+	binding, err := backupQualificationBinding(j, c)
+	if err != nil {
+		return nil, proof, err
+	}
+	var recorded backupQualificationBindingRecord
+	if s.get("qualification_binding", &recorded) != nil || recorded.Version != 1 || recorded.Binding != binding ||
+		recorded.Proof != a.Proof || s.get("qualification", &proof) != nil || notify.Hash(proof) != a.Proof ||
+		proof.CheckedAt.After(time.Now()) || !backupQualificationForInstallation(proof, c) {
+		return nil, proof, fmt.Errorf("pending activation qualification inputs changed; reconcile the original evidence")
+	}
+	return &a, proof, nil
+}
+
 func ActivateDeclaredWorker(ctx context.Context, home, desired, helper string, targets ...SetupSourceTarget) (ActivationResult, error) {
 	return activateDeclaredWorker(ctx, home, desired, helper, activationDependencies{
 		validate: func(c WorkerInstallation, s *backupState) ([]string, error) {
@@ -75,7 +110,7 @@ func ActivateDeclaredWorker(ctx context.Context, home, desired, helper string, t
 }
 
 func activateDeclaredWorker(ctx context.Context, home, desired, helper string, deps activationDependencies, targets ...SetupSourceTarget) (out ActivationResult, err error) {
-	err = withDeclaredWorker(ctx, home, desired, helper, func(_ *safefs.Directory, j WorkerSetupJournal, c WorkerInstallation, s *backupState, observed SetupObservation) error {
+	err = withDeclaredWorker(ctx, home, desired, helper, func(root *safefs.Directory, j WorkerSetupJournal, c WorkerInstallation, s *backupState, observed SetupObservation) error {
 		if err := requireDeclaredSourceTargets(c, targets); err != nil {
 			return err
 		}
@@ -90,8 +125,8 @@ func activateDeclaredWorker(ctx context.Context, home, desired, helper string, d
 		}
 		// A completed prior policy can be replaced only after an actual staged
 		// update. A pending activation must first reconcile its original policy.
-		if exists && (retained.Desired != desired || retained.Runtime != notify.Hash(c)) {
-			if !retained.Complete || observed.Installation != "staged-awaiting-qualification" {
+		if exists && (retained.Revision != j.ActivationRevision || retained.Desired != desired || retained.Runtime != notify.Hash(c)) {
+			if !retained.Complete || retained.Revision > j.ActivationRevision || observed.Installation != "staged-awaiting-qualification" {
 				return fmt.Errorf("activation policy changed; reconcile the original operation first")
 			}
 			exists = false
@@ -113,7 +148,7 @@ func activateDeclaredWorker(ctx context.Context, home, desired, helper string, d
 			if e != nil {
 				return e
 			}
-			if e = s.get("qualification_binding", &recorded); e != nil || recorded.Version != 1 || recorded.Binding != binding || recorded.Proof != retained.Proof {
+			if e = s.get("qualification_binding", &recorded); e != nil || recorded.Version != 1 || recorded.Proof != retained.Proof {
 				return fmt.Errorf("activated qualification inputs changed; review credential rotation before reconciliation")
 			}
 			active, e := deps.unitsActive(ctx, units)
@@ -123,6 +158,11 @@ func activateDeclaredWorker(ctx context.Context, home, desired, helper string, d
 			if !active {
 				return fmt.Errorf("activated units are no longer enabled and active; inspect service state before recovery")
 			}
+			if recorded.Binding != binding {
+				if e = reconcileCompletedRotation(root, s, j, c, owner); e != nil {
+					return e
+				}
+			}
 			out = ActivationResult{State: "active", Unchanged: true}
 			return nil
 		}
@@ -131,6 +171,9 @@ func activateDeclaredWorker(ctx context.Context, home, desired, helper string, d
 		}
 		var proof WorkerQualification
 		if e = s.get("qualification", &proof); e != nil {
+			if e == sql.ErrNoRows {
+				return fmt.Errorf("activation requires qualification evidence; run backup-worker qualify before enabling the schedule")
+			}
 			return e
 		}
 		if !currentBackupQualification(proof, c, time.Now().UTC()) {
@@ -155,7 +198,7 @@ func activateDeclaredWorker(ctx context.Context, home, desired, helper string, d
 			if e != nil {
 				return e
 			}
-			retained = declaredActivation{Version: 1, Desired: desired, Runtime: notify.Hash(c), Proof: notify.Hash(proof), Units: units}
+			retained = declaredActivation{Version: 1, Revision: j.ActivationRevision, Desired: desired, Runtime: notify.Hash(c), Proof: notify.Hash(proof), Units: units}
 			if e = s.put("declared_activation", retained); e != nil {
 				return e
 			}

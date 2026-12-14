@@ -198,3 +198,48 @@ func TestQualificationWizardRecordsLEDEnvironmentAndResumesEOF(t *testing.T) {
 		t.Fatal("session exposed private evidence references")
 	}
 }
+
+func TestQualificationWizardReusesOnlyEvidencePath(t *testing.T) {
+	r, _ := bootstrapControlFixture(t)
+	id, _ := safefs.NewID("n")
+	session := install.QualificationSession{ID: id, Checks: []install.QualificationCheckSummary{
+		{Scope: "installation", ID: "native-runtime", Result: "pending"},
+		{Scope: "provider/telegram", ID: "destination-receipt", Result: "pending"},
+	}}
+	file := filepath.Join(t.TempDir(), "evidence.log")
+	write := func(body string) {
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first check")
+	var observations []string
+	controller := qualificationController(func(got ControlRequest) (ControlResult, error) {
+		switch got.Action {
+		case "qualify-begin":
+		case "qualify-observe":
+			i := len(observations)
+			want, err := qualificationEvidenceDigest(file)
+			if err != nil || got.Observation.EvidenceHash != want || got.Observation.ID != session.Checks[i].ID {
+				t.Fatal("evidence was not read for this check", err)
+			}
+			observations = append(observations, got.Observation.Result)
+			write("updated evidence for second check")
+		case "qualify-commit":
+			session.Recorded = true
+		default:
+			t.Fatal(got.Action)
+		}
+		return ControlResult{Version: 1, Code: "ok", QualificationSession: &session}, nil
+	})
+	inv := config.ServerInventory{Servers: map[string]config.ServerConfig{r.Server: {Desired: &r.Desired}}}
+	plan := Plan{DesiredHash: r.DesiredHash, Artifacts: &ResolvedArtifacts{}}
+	var out bytes.Buffer
+	cli := CLI{Controller: controller, Out: &out, Err: &out, Prompt: StreamPrompt{Input: bufio.NewReader(strings.NewReader("passed\n" + file + "\nfailed\n\n")), Output: &out}}
+	if err := cli.qualifyNotification(context.Background(), Invocation{Server: r.Server}, inv, r.Facts, plan); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(observations, ",") != "passed,failed" || strings.Count(out.String(), "reuse the previous file") != 1 || strings.Contains(out.String(), file) {
+		t.Fatal("evidence choice leaked a path or reused a result")
+	}
+}

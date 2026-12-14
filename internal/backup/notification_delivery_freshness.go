@@ -8,12 +8,16 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
-func productionFreshnessScope(version int) bool { return version == 23 || version == 25 }
+func productionFreshnessScope(version int) bool {
+	return version == scopeDeliveryFreshness || version == scopeCommandDerivedFreshness
+}
 
-func freshnessScope(version int) bool { return version == 14 || productionFreshnessScope(version) }
+func freshnessScope(version int) bool {
+	return version == scopeDerivedFreshness || productionFreshnessScope(version)
+}
 
 func ReconcileDeliveryDerivedFreshnessScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 23)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryFreshness)
 }
 
 // Only capture and its health/maintenance triggers are staged. Reporting retains

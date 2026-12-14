@@ -1,732 +1,695 @@
-# Progress checkpoint
-
-## README, YAML and CLI entry-point polish (2026-11-18)
-
-The README now describes the supported Pi/backup/monitor/Signal/web workflow and
-uses one coherent Pi/two-server inventory with the getting-started guide. The
-minimal inventory is explicitly a complete guided bootstrap; private inputs and
-retention stay in the wizard, while application database opt-in is explained as
-an addition to each application's existing deploy.yaml. A new worker example
-index distinguishes minimal, annotated supported and advanced/preview examples.
-
-The annotated Pi/server reference makes timing, thresholds/history and shared
-routing explicit; optional probes and pruning stay commented until deliberately
-selected. The root CLI groups everyday tasks; each worker has an offline command
-guide and specialist forms move to `deploy help advanced`. Web help exits
-successfully without inspecting an account or inventory.
-
-Actual CLI tests exercise the offline help topics. Configuration tests load both
-example files and the copyable inventories in README/getting-started, checking
-the documented defaults and shared consumers. The release auditor requires these
-two regressions, bringing its core/race scenarios to 38. CLI/config regular and
-race, offline actual-binary help/validation/previews and both exact packaged
-operating workflows (regular, 83.342s) pass. Evidence and the matching
-kit boundary are recorded in validation; operator live gates remain pending.
-
-## Read-only web overview for live tests (2026-11-18)
-
-`deploy workers web SERVER` runs on the Pi as the worker user, serving a bundled
-responsive dashboard on loopback port 8787. It reuses the selected inventory,
-canonical read-only worker inspection, monitoring samples and gateway inspection.
-Browser requests read a bounded cache. No provider/source calls, linking,
-qualification, job execution, cursor acknowledgement or policy writes are exposed.
-The page distinguishes stale/missing/future/disconnected evidence, excludes
-private inputs/raw errors, and marks incomplete receipt/queue inspection.
-
-Browser checks use explicitly synthetic data and cover desktop/mobile overflow,
-text-only record rendering, unknown meters and stale/disconnected states. A meter
-display bug found by rendering was corrected before packaging. Five new named
-regressions are mandatory in the core/race gate; both compiled provider workflows
-also inspect the actual combined worker projection while the monitor writer lease
-is held. Both exact packaged workflows pass under race (186.736s). Final web
-HTTP/cache race, backup overview/status race, all coordinator non-CLI regular
-tests and final web/setup/monitor controller race pass. Evidence is under
-`dist/workspaces/worker-web-20261118/`.
-
-Follow [web overview](docs/workers/web-overview.md) and the current handoff.
-Production qualification remains with the operator; this page is an observation
-tool rather than a new source of qualification or recovery authority.
-
-## Fixed: second monitoring review findings (2026-11-18)
-
-Status/history now read validated committed snapshots during collection or
-delivery without acquiring the writer lease. Readers cannot mutate control or
-history, missing/damaged authority still blocks inspection, and runtime validation
-copies nested policy maps before normalizing. The new concurrent inspection test
-exposed the old validation mutation; that failed race stream is retained alongside
-the final verification in `dist/workspaces/monitor-ux-fixes-20261118/`.
-
-Guided resume now uses the same monitoring coordinator as initial staging for
-monitoring-only and shared installations. Public uninstall recognizes the durable
-removal phase and reaches recovery after unit deletion or failed manager reload;
-completed revocations and retained incident/outbox authority remain intact.
-Five new named regressions join the previous nine in the core/race auditor. Both exact packaged operating
-CLI workflows pass under race (186.703s), including concurrent public/local
-inspection and an actual failed reload after unit deletion followed by successful
-public recovery. Final monitor race, full coordinator regular/race and final
-controller follow-up pass; current evidence distinguishes the source boundary
-and retained baseline.
-
-The matching candidate and exact check results are recorded in
-[validation](docs/development/validation.md) and the
-[handoff](docs/development/pi-server-handoff.md). Earlier candidates are retained
-unchanged. Live Pi/provider/reboot/source-impact/restore qualification and the
-previously unpassed extended stress runs remain open.
-
-## Fixed: critical monitoring review findings (2026-11-18)
-
-All four reviewed defects are fixed. Saturated frame/record budgets now preserve
-immutable queued events while recording real observations and unknown backpressure
-status. Debounced observation eligibility permits explicit paused-queue
-qualification without inventing health or clearing an incident. Collection and
-sample history continue; incident decisions wait for space, and normal processing
-resumes after the original queue drains. Guarded recovery/catch-up expiry is capped
-at five minutes independently of status freshness; expired recoveries still request
-current catch-up, and fractional gateway evidence bounds round up.
-
-Source revocation now returns a durable source receipt which the Pi archives before
-removing the active/pending key. Completed retired hosts may leave the inventory.
-New grant identities fence old revocations on reinstall; revoked grants cannot be
-reused while completion is pending. Missing completed proof blocks lifecycle work.
-Lowering history byte limits evicts oldest samples and physically shrinks storage
-before the policy commits. Cancellation preserves incident/outbox authority and
-the old policy; only expendable samples may be lost during interrupted shrinking.
-
-Evidence: `dist/workspaces/monitor-review-fixes-20261118/`. Final monitor regular/race
-checks pass (2.893s / 43.419s), the final full coordinator non-CLI regular run passes
-(59.711s), and the complete coordinator non-CLI race run passes (344.969s), with a
-final monitor-controller race follow-up covering proof inspection and fractional
-bounds (1.793s). Both extended operating CLI fixtures pass regular (79.004s), and
-both exact final packaged workflows pass under race (196.982s), including actual
-restricted-key retirement, inventory-alias removal, subsequent apply and repeated
-uninstall. Nine named review regressions are mandatory in the updated release
-auditor; thirteen auditor and nine packaging tests, vet and docs/reference checks
-pass. The gate combines retained actual baseline streams with these scoped
-follow-ups; the other old CLI, installer/runtime and native SDK matrices were not
-rerun for this monitor-only fix. Earlier extended stress timeouts remain unpassed.
-
-The rebuilt matching kit is `dist/pi-server-candidate/` and its `.tar.gz`, with
-exact source/evidence inventories and checksums. Signal native binaries and frozen
-backup runtime layers are reused unchanged; helpers/operators and embedded image
-helpers are rebuilt together. The previous reviewed kit is held byte-for-byte at
-`dist/workspaces/pi-server-before-review-fixes-20261118/`; do not use it for live
-qualification. Follow the [current handoff](docs/development/pi-server-handoff.md).
-The operator's real Pi/provider/reboot/source-impact/restore observations remain
-pending. No live provider or production host was contacted, and no commit or
-publication was made.
-
-## Implemented and packaged: complete Pi/server operating workflow (2026-11-17)
-
-The selected workflow is implemented: one rootless Pi running backup, monitoring
-and one local notification gateway, with a few application servers. Signal adds
-private QR linking, self/phone/ACI recipients, proper Note-to-Self transport,
-reviewed same-account relink/initial-link repair and session-bound qualification.
-Failed setup-only phone discovery can correct the unpublished recipient without
-linking a second device; account, artifact and published-recipient authority stay
-pinned. Monitoring adds Pi/remote uptime and host resources, HTTP and literal
-service/container/file/SQLite-size probes, independent incidents/reminders/recovery,
-durable replay/receipts, bounded separate history, restricted source keys and
-owned service install/update/qualification/activation/removal. Guided setup covers
-the complete worker set.
-
-Probe/threshold/history updates retain backup and gateway ownership. A gateway
-shared with monitoring rejects unsupported provider/route/cadence/freshness/activity
-changes before gateway/backup effects. Multi-producer migration, general combined
-Signal/monitor disaster recovery, Signal commands/groups/attachments, anomaly
-detection and OTLP remain deferred. The [monitoring](docs/workers/monitoring.md),
-[Signal](docs/workers/signal.md), [scope](docs/plans/first-release.md) and
-[live gate](docs/development/first-release-live.md) agree on these boundaries.
-
-Software evidence is under `dist/workspaces/signal-monitoring-evidence/`:
-all regular tests complete, including all 43 compiled CLI workflows and the
-coordinator test inventory, with complete installer and final-source follow-up
-runs. Core race passes all 17 mandatory results; installer/runtime race passes
-55/50 named results; all three native fixed-profile recovery checks pass.
-The complete final-source coordinator follow-up passes regular/race (59.895s /
-393.497s). Both exact packaged monitoring workflows pass under race (141.445s),
-including failed phone discovery correction, retained linking, actual fixture-host
-observations, relink/requalification, history update and repeated source revocation.
-Native amd64 SDK/adapter race/FFI and ARM64 offline emulated SDK/adapter/FFI checks
-pass. Vet, documentation/reference, packaging and gate-auditor checks pass.
-
-The regular gate combines actual complete package/batch invocations with a
-current-source test inventory audit; it is not a successful monolithic rerun.
-Earlier monolithic runs hit their package limit. Extended whole-package race and
-repeated/mixed recovery stress attempts also hit deadlines and remain unpassed;
-their original streams are retained separately. The bounded release race gate
-excludes those deferred stress cases. A native recovery fixture uses a five-minute
-context after its original two-minute attempt failed under concurrent race load;
-no production deadline was enlarged.
-
-`dist/pi-server-candidate/` and its `.tar.gz` contain matching amd64/ARM64 static
-operators/helpers, native Signal binaries and offline backup OCI archives, with
-exact source/evidence inventories and checksums. Both images load into a fresh
-private store, resolve offline and refuse absent digests. The actual amd64
-SQLite/sandbox/SSH/ownership probe passes with cgroups disabled. Read-only kit
-verification and corruption refusal pass. All three previous frozen candidate
-archives retain their original checksums. Follow the
-[handoff](docs/development/pi-server-handoff.md), using the adjacent archive
-`.sha256` and the kit's `SHA256SUMS`/`EVIDENCE.json`.
-
-The operator retains native Pi ABI/runtime, real Signal delivery/linking/relinking,
-actual manager/cgroups/mount/reboot, source impact, independent heartbeat and
-application restore observations. ARM64 emulation and synthetic providers do not
-satisfy those gates. No commit, publication, live provider access or subagents.
-
-## Implemented: guided operator setup (2026-11-17)
-
-`deploy workers setup SERVER` now presents one step at a time over the existing
-worker commands. `list`, `status`, `resume` and `done` retain direct access to the
-current lifecycle. Sending a diagnostic, requesting a manual backup and enabling
-schedules require explicit `send`, `backup` and `activate` input. Pending
-qualification stops the guide; uncertain diagnostic outcomes stop for review.
-The guide adds no installation journal, automatic qualification or new admission.
-It refuses a pair of independent workers before prompts or remote effects; those
-use their individual commands.
-
-`deploy workers check SERVER` collects worker/source SSH, platform, user-manager,
-lingering, tools, Quadlet, in-memory SQLite `-nofollow`, local private input and
-artifact issues without staging helpers or touching application databases.
-`configure` and `status` combine the existing per-worker entry points. Credential
-questions use plain names and default to hidden entry; Signal explains its ACI
-requirement before linking and validates a newly entered destination before
-staging it. Qualification checks have explanations. A separate explicit retention
-choice keeps the existing default of no pruning and preserves configured policy.
-
-The [setup guide](docs/workers/setup.md), getting-started path and host runbook
-now distinguish the current native backend from legacy Signal instructions.
-The kit's `./deploy` launcher selects amd64/ARM64 and preserves adjacent catalog
-discovery, including invocation through a symlink.
-
-Coordinator regressions excluding the long compiled worker-CLI matrix and the
-full root CLI tests pass (51.946s / 1.014s). Selected actual compiled CLI fixtures
-for native Telegram, shared backups and Signal-only workflow pass (320.459s),
-including the new terminal guide reading canonical state without restarting or
-changing identity. Focused UX/configuration/qualification race checks pass
-(1.359s / 2.655s); full-module vet, launcher, docs/reference and packaging checks
-pass. An additional isolated fixture overlay selects the exact previous packaged
-runtime helper: the new operator/guide remains interoperable (33.910s). The overlay
-changes fixture helper selection only, and is retained with the evidence.
-
-`dist/worker-setup-candidate/` and its archive ship the new static operator CLI
-and launcher with the previous preview's byte-identical runtime catalog, helpers,
-images and native Signal binaries. Operator source is under `source/`; original
-runtime source/evidence remains under `runtime-source/` and `runtime-evidence/`.
-No runtime replacement is needed for this UX update. The old Signal preview and
-frozen Telegram candidates remain unchanged. Evidence is under
-`dist/workspaces/worker-ux-evidence/`. No new full-module/core-race or real provider,
-Pi, manager/cgroup or restore qualification is claimed. No commit/publication or
-subagents. Next: the operator's live observations through the guided flow.
-
-## Prepared: matching Signal preview candidate (2026-11-17)
-
-`dist/signal-preview-candidate/` and its `.tar.gz` now package matching static
-Deploy helpers, backup OCI archives and the pinned Go/CGO Signal artifacts for
-Linux amd64/ARM64. The frozen Telegram candidate is unchanged. Follow the
-[candidate handoff](docs/development/signal-preview-handoff.md) for checksum,
-native Pi loader/FFI, preload and staged setup instructions. Live tests remain
-the operator's responsibility; no provider or production host was contacted.
-
-The backup images reuse the frozen kit's exact runtime layers and add the new
-helper, without downloading or updating runtime packages. Each architecture has
-a distinct local repository name: an initial clean-store probe exposed a shared
-name collision after importing both archives. That failed attempt is retained
-separately. The corrected archives both load and remain resolvable offline;
-missing digests are refused. The current amd64 image passes the actual isolated
-SQLite validator, zero-capability/no-new-privileges/read-only profile, SSH user
-lookup and host-file ownership probe. Probe cgroups were disabled; this does not
-qualify an actual user manager or native ARM64.
-
-The portable verifier now validates every declared Signal/LED file as well as
-helpers/images. Nine packaging tests pass, including optional-artifact corruption,
-missing files, symlinks, directories, empty/oversized inputs, path escapes and
-read-only verification. Bundle/native artifact tests and docs/reference checks
-pass. Fresh helper builds omit build-ID notes; all other allocated sections match
-the previously tested development helpers on both architectures. Go/module/native
-source inputs remain identical to the recorded full regression and focused race
-run; those results are reused, not relabeled as a new full/core-race gate.
-
-The kit retains source, backend build/license metadata, software evidence and
-per-file checksums. Build/check commands, exact image ancestry, helper equivalence
-and diagnostic attempts are under
-`dist/workspaces/signal-preview-candidate-evidence/`. No commit, publication,
-live linking, message send or subagents. Next: the operator's live checklist,
-including FR-L12 when selecting Signal.
-
-## Implemented: native libsignal direct-alert preview (2026-11-15)
-
-Fresh Signal setup now selects a separate `deploy-signal-native` Go/CGO child,
-using checksum-pinned signal-go bindings and Rust libsignal 0.96.4 for Linux
-amd64/ARM64. Deploy's main module and CGO=0 helpers retain their existing build.
-The owned Unix relay, executable/account pins, uncertainty fences and recipient
-approvals remain in Deploy. Historical signal-cli pins stay distinct; existing
-signal-cli account state is not imported or silently relinked.
-
-The initial surface is fresh named-device linking, local public identity probes,
-direct text alerts to recipient ACI UUIDs and receive/session/prekey maintenance.
-Phone-number discovery, groups, attachments, history transfer and Signal commands
-are outside this preview. Private native state has an exclusive child lock,
-strict file checks and separately synced started/completed link markers. Interrupted
-linking cannot automatically repeat. The local key seals the account blob, not
-the whole SQLite database; all state remains credential material.
-
-The separate build script verifies source and native-library checksums on download
-and cache use, tests the SDK/adapter without a real Signal account, checks the
-actual relay version-probe grammar, records dynamic dependencies and disables
-the executable stack. Both binaries build; the verified ABI floor is glibc 2.39.
-ARM64 FFI execution under emulation is diagnostic, not native Pi qualification.
-The [transport design](docs/design/signal-native.md), worker guide, acceptance
-gate, live checklist and persisted-format ledger describe this boundary.
-
-Full regular regression passes, including the complete installer package
-(2133.308s) and compiled worker CLI package (2933.867s). Focused
-native/fresh-service/setup race tests, offline SDK/adapter race tests, six build
-input-integrity tests, full-module/adapter vet and documentation/reference checks
-also pass. Under Cortex-A72 emulation, all 57 FFI tests and all 11 top-level
-adapter tests pass; no native Pi or real Signal qualification is claimed.
-Results and diagnostic attempts are recorded in
-[validation](docs/development/validation.md). Builds/logs are separate in
-`dist/signal-native/`.
-The frozen `dist/first-release-final/` Telegram candidate remains unchanged and
-does not contain or qualify this new preview. Actual account linking, message
-visibility, outage/reboot behavior and native Pi resources remain operator tests.
-
-## Completed: critical-review fixes (2026-11-14)
-
-All three review findings and one further actual runtime blocker are fixed:
-
-- Setup reuses exact preloaded images with the missing-image pull policy. Real
-  network-isolated Podman checks pass for both architectures and still reject a
-  missing digest; the old policy's failure is retained as a regression control.
-- Portable-kit verification reads OCI layers and requires the effective embedded
-  executable to match the catalog helper. Replacements, compression, whiteouts
-  and invalid helper paths are covered; both real mixed-build pairs are refused.
-- Verify-only opens the existing lock read-only with shared locking, writes
-  nothing and succeeds on both synthetic and actual read-only kits.
-- Setup and capture use an explicit nonzero worker UID/GID with keep-id and a
-  proc-only mask exception for the nested validator. All capabilities remain
-  dropped; no new privileges, private namespaces and a read-only root remain
-  enforced. Other containers receive no proc exception. The actual native amd64
-  image passes isolated SQLite validation, SSH user lookup and host file ownership
-  checks. Probe cgroups were disabled; actual manager/cgroup qualification remains
-  pending.
-
-Fresh full regular tests/vet and the audited core race gate passed on the frozen
-Go source. Regular: 8041 passing test events and 83 recorded skips;
-core package race: 3897 passes and 39 skips. All 41 compiled
-CLI scenarios passed in both runs. The result audit now requires 15 core roots,
-including setup and the actual Quadlet generator, plus all 55 installer/50 runtime
-race cases and three uncached offline native-helper recovery fixtures. Valid Go
-cache results were reused where applicable. Eight image-kit tests, twelve gate
-audit tests and final documentation/reference checks passed.
-
-The replacement candidate is `dist/first-release-final/` and
-`dist/first-release-final.tar.gz`. Both static helpers and OCI images were rebuilt,
-matched and loaded under their catalog digests in a fresh private store. Exact
-source, patch, commands/results, diagnostic failures and checksums are recorded in
-`dist/workspaces/first-release-review-fixes-evidence/` and the candidate.
-The previous reviewed kit is retained as `dist/first-release-before-review-fixes/`.
-An intermediate kit and deliberately stopped test runs before the validator fix
-remain diagnostic; none are counted as final gate passes. A later concurrent
-broad-race attempt failed LED-output and Signal-only preview workflows. Three
-focused LED runs and one complete Signal run passed with diagnostic overlays,
-but did not establish the original cause. The failures are retained separately;
-no concurrent-stress pass or production fix for them is claimed. The final
-mandatory race gate ran after the regular gate.
-
-ARM64 helper/tool smoke execution was emulated. Its nested validator failed at
-namespace creation under emulation; that failed probe is retained, not a pass.
-Native ARM64, live providers, actual systemd/cgroups, physical LEDs and real
-application restore observations remain in the operator's
-[live checklist](docs/development/first-release-live.md). Extended whole-module
-preview race stress remains incomplete. No staging, commit, publication, fixture
-cleanup or subagents.
-
-## Completed: first-release software consolidation (2026-11-14)
-
-The agreed implementation steps 1–6 are complete. The operator confirmed that
-existing installations/snapshots are disposable fixtures and will perform live
-qualification separately. The [first-release contract](docs/plans/first-release.md)
-supersedes SC6 as the immediate priority; SC6/SC7/SC8 remain deferred backlog.
-
-1. Core scope is backups plus Telegram on one shared host/UID, including explicit
-   fixed-configuration recovery. Commands, direct Signal and fixed LEDs are
-   optional previews; general recovered updates, identity expansion and arbitrary
-   combinations are deferred.
-2. The [compatibility ledger](docs/development/persisted-formats.md) records the
-   fixture-only baseline. Existing readers/digests remain intact. New pilot
-   coordinator journals separate format version 2 from explicit operation kinds.
-3. Shared classification, typed operation selection, common predecessor validation
-   and ordered phase execution retain explicit domain ownership and safety checks.
-4. Producer policy and shared activity use that machinery. Staged edits use the
-   full compiled producer validator. Equivalent declarations retain their gateway
-   after independently applied backup-only policy, with exact canonical/private
-   input/scope checks. Atomic journal replacement during startup uses bounded
-   fresh-path JSON read retries with all file safety checks repeated; direct opens
-   and locks are unchanged. Other families retain their existing adapters.
-5. Full regular/vet and the audited core race matrix passed. All 41 compiled CLI
-   scenarios passed in regular/race runs; required audits passed for 13 core,
-   55 installer and 50 runtime roots. Three additional
-   offline native-helper fixed-recovery fixtures passed under race and their
-   required-result audit passed. Optional skipped environments remain recorded.
-6. Static amd64/ARM64 helpers and pinned backup images are packaged in
-   `dist/first-release-before-review-fixes/`, with a verified catalog and portable OCI archives.
-   Both images contain the exact final helpers, passed offline smoke checks and
-   loaded under their catalog identities in a new empty store. ARM64 smoke
-   execution was emulated; it is not native Pi qualification.
-
-Final regular package seconds: backup 220.121, installer 1815.443,
-runtime 412.447, coordinator 2533.58.
-Race seconds: full backup 2818.344 and coordinator 3431.192
-(their valid caches were reused by the final scoped command); selected core
-installer 1500.513 and runtime 242.568.
-The original race attempt exceeded an eight-minute child-fixture budget; test
-limits became 15 minutes/16 minutes. A subsequent run exposed an atomic journal
-replacement/startup read race. Its deterministic regression fails without the
-bounded read retry and passes with it; hardlinks, unsafe permissions, repeated
-replacement and mutating opens remain rejected. The final regular/vet/core-race
-gates and packaged binaries include this production fix. Earlier attempts are
-retained as diagnostic evidence.
-
-The extended whole-module race attempt was deliberately stopped in installer and
-runtime preview/recovery stress; it did not pass. That matrix included deferred
-command/Signal/LED work and exceeded the intended core maintenance cost. The
-mandatory core gate instead runs full other packages plus the explicit 55/50
-service lists; every required case must actually pass. No actual fixture failure
-or data-race warning was ignored. Full regular coverage remains mandatory.
-
-The permanent `make first-release-software-check` records JSON results and fails
-if mandatory core cases/packages or native recovery cases are missing/skipped.
-`make first-release-image-kit` requires core artifacts and preserves exact OCI
-manifest/config/layer digests. Python corruption/gate-audit tests and final
-local documentation/reference checks pass.
-
-Evidence and exact commands/results are in
-`dist/workspaces/first-release-consolidation-evidence/`. Its final manifest,
-source inventory, implementation patch and candidate checksums identify the
-reviewable source/artifacts. Superseded failures/timeouts remain diagnostic,
-not passing evidence. The earlier `dist/first-release/` package is superseded.
-
-**Next: operator live tests** from
-[the checklist](docs/development/first-release-live.md). No live provider, actual
-user-manager, native ARM64, physical LED or real application restore observation
-has been claimed. No staging, commit, publication, fixture cleanup or subagents.
-
-## Previous work: shared configuration SC5 (step 54)
-
-Both short worker commands now coordinate `notification_worker.enabled`,
-`backup_worker.enabled` and `backup_worker.notifications.enabled` for the retained
-local shared installation. Any disable fences and stops capture, health,
-maintenance and report production before gateway delivery is paused. The gateway
-service is removed only for its own disable. Queues, archive, source keys,
-producer generations, original owner/cutover, receiver/command history, credential
-exclusions and native Signal lifetime remain retained. LED cleanup affects only
-owned output and keeps original permission, bindings, incidents and foreign clients.
-
-A typed restoration anchor forces a new observation cycle, including a previously
-qualified verification-only gateway. Existing delivery resumes after fresh
-notification qualification; enabled command intake or an unadmitted enable request
-must be disabled/applied separately before activity. Restoring reporting cannot
-re-enable commands. Backup qualification binds the activity receipt, and capture
-activation needs a new manual backup begun after restoration. Explicit uninstall,
-missing activity history, changed full declarations and recovery do not supply
-restoration authority. Recovered variants remain SC6/SC7.
-
-Durable coordinator, setup-file and SQL phases retain exact stop/start/commit
-retries. The full declaration stays pinned even when a disabled dependency drops
-out of the notification fingerprint. Both workers inspect the canonical completed
-receipt; no source enrollment, replacement handoff or legacy fallback occurs.
-
-SC5 validation/evidence is under
-`dist/workspaces/shared-configuration-sc5-evidence/`:
-
-- Four compiled isolated CLI scenarios passed (271.021s): staged/delivering,
-  owned Signal-only, Telegram read and mutation command histories. They exercise
-  all three activity controls and both workers' apply/resume/status/plan, fresh
-  terminal qualification, unchanged receiver/cutover and explicit intake restore.
-- Final staged terminal qualification scenario passed (98.876s); this includes
-  restoring a gateway before its first delivery admission.
-- Complete final coordinator suite excluding `^TestWorkerCLI` passed (49.449s),
-  including stop prerequisites without lingering/source tools/image, unbound
-  delegation, complete-declaration retry pins and missing history refusal.
-- Complete backup suite passed (206.657s). Affected installer/delivery/command/
-  report-profile regression tests passed (19.791s); focused restoration-anchor,
-  queued command, LED and qualification checks passed separately.
-- Complete config/provider/relay suites passed (0.024s / 0.008s / 10.522s).
-  Vet, generated field reference and whitespace checks passed.
-- The initial sandbox-only broad run was stopped because its socket fixtures
-  were blocked. It is retained as diagnostic evidence, not a passing regression.
-  Replacement checks used the required local test capabilities and an isolated
-  writable cache. SC5 did not rerun the entire installer suite; affected installer
-  workflows and compiled service scenarios are the SC5 validation boundary.
-
-Managed `ActivityRestoration` anchors and delivery-admission version 4 bind the
-original pause through suspension/restoration. Backup activity version 2 retains
-its file/SQL head, dependency inventory and restoration time; future recovery and
-composition work must preserve these histories. No staging, commits, race run or
-live/manual qualification were performed.
-
-## Previous work: shared configuration SC4 (step 53)
-
-Unrecovered Telegram-only command gateways support same-bot private token/chat
-reference rotation and fixed alert destination changes after a separate
-command-disable/apply. Same-destination rotations retain queued delivery;
-destination changes require settled delivery messages. Receipts 35/40 and both
-executable capability checks preserve the original receiver, reduced permissions,
-cursor, queued commands, saved results/replies, reporting handoff and LED/foreign
-client state. Fresh qualification resumes delivery; intake needs explicit re-enable.
-Admitted profile removal, account/name changes, new bots and command audiences
-retain their separate identity/admission/disposition requirements. The existing
-command-free unused Telegram profile workflow beside owned Signal remains bounded.
-
-Owned direct Signal gateways with the existing local backup support same-account
-private references and recipient changes before activation and on unrecovered
-command-free production owners. Production changes pause for fresh qualification;
-changed destinations require settled delivery messages. The original account
-bytes, link, native account/inbox, service/socket/unit, helper and native CLI remain.
-Immutable recipient approvals select each send's exact destination. Gateway,
-helper and native executable capability checks precede production effects.
-
-Both workers retain original bootstrap and reporting proofs after repeated
-updates. Private exclusions include original, staged and production reference
-sets; staged native provider changes also retain a manifest-anchored credential
-history. Missing current/historical approvals, changed files or damaged history
-fail closed. Explicit service repair uses the original setup and retained selected
-references; it cannot relink or replace an account.
-
-SC5 shared activity is integrated above. SC6/SC7 recovered variants, SC8 composition, new
-command authority and Signal account/service lifetime work remain separate.
-Race and live/manual qualification remain deferred. No staging or commits were made.
-
-SC4 verification:
-
-- Final focused provider/history checks passed (installer 23.525s):
-  `/tmp/deploy-sc4-final-history-invariant.log`. They include missing current and
-  historical native approvals and removed-anchor refusal before repair/status.
-- Complete final config/provider/relay checks passed (0.034s / 0.010s / 9.453s):
-  `/tmp/deploy-sc4-final-config-provider-relay.log`. Expanded Signal backup scope
-  interruption checks passed (6.724s): `/tmp/deploy-sc4-signal-backup.log`.
-- Complete coordinator suite passed (60.737s):
-  `/tmp/deploy-sc4-coordinator-source-final.log`.
-- Final compiled Telegram read/mutation command scenarios passed (196.926s):
-  `/tmp/deploy-sc4-telegram-final-source.log`.
-- Compiled native Signal-only/combined layouts passed (181.295s):
-  `/tmp/deploy-sc4-native-shapes-final.log`. The final Signal-only scenario also
-  verifies staged and repeated production updates, exact exclusions, stable native
-  PID/start count, and unused Telegram addition/removal (300.828s):
-  `/tmp/deploy-sc4-native-presence-final.log`.
-- Complete installer regression suite passed (1487.687s):
-  `/tmp/deploy-sc4-final-installer.log`. It began before the final missing-anchor
-  invariant; the final focused installer checks and compiled CLI scenarios cover
-  that invariant.
-- Broad regular checks excluding `^TestWorkerCLI` passed all runtime packages,
-  including worker 370.533s, backup 209.601s and installer 1524.754s. Its coordinator
-  field-reference check ran before regeneration and reported stale documentation;
-  the generated reference and complete final coordinator check above replace that
-  result. Log: `/tmp/deploy-sc4-regular.log`.
-- Final vet, generated field reference, 274 local documentation links and whitespace
-  checks passed. Logs: `/tmp/deploy-sc4-vet-source-final.log` and
-  `/tmp/deploy-sc4-docs-final.log`.
-- Logs, documentation snapshots and a final changed-working-tree SHA-256 inventory
-  are retained in `dist/workspaces/shared-configuration-sc4-evidence/`. The
-  inventory includes pre-existing SC1–SC3 work; earlier evidence is unchanged.
-
-This is scoped software validation, not the complete milestone `make test`/race
-or live provider/hardware acceptance gate.
-
-## Previous work: shared configuration SC3 (step 52)
-
-SC3 adds disabled-command route edits, production backup report-route selection
-for command-free and disabled-command gateways, and disabled-command derived
-freshness. Both worker entry points converge. Route edits preserve the exact
-interaction runtime and require settled delivery messages. Report selection
-requires an applied route and settled frozen backup exports; explicit producers
-must already allow it. Effective default permission changes pause for notification
-qualification;
-an explicitly allowed route retains runtime and qualification.
-
-Backup scope 24 and a compact SQL reference retain the original handoff, owner
-and pipeline binding while selecting the route for future exports. Frozen messages
-and command replies keep their original audiences. Status and continued reporting
-check the typed route history; missing SQL/file authority fails closed. Scope 25
-publishes command-bearing derived freshness, with capture/report fences, both
-backup runtime files and the archive checkpoint. Notification qualification and
-backup capture qualification/activation remain separate. New route receipts 33/38
-and executable capability checks retain receiver restrictions, saved results,
-observations and LED/foreign-client state. Commands require explicit re-enable.
-
-SC3 verification:
-
-- Expanded config, worker, installer, backup and coordinator tests passed:
-  `/tmp/deploy-sc3-focused4.log`.
-- Complete backup/coordinator suites passed (204.537s / 63.771s):
-  `/tmp/deploy-sc3-final-backup-coordinator.log`. Final history, missing SQL/file
-  authority and alternating-policy checks also passed. The complete final backup
-  rerun after the initialization-marker guard passed (173.508s):
-  `/tmp/deploy-sc3-backup-final.log`.
-- Command-free report selection passed (140.620s) in `/tmp/deploy-sc3-cli3.log`.
-  The other scenarios in that diagnostic run had a test-ordering error; the
-  corrected read/mutation routing scenarios passed (248.165s) in
-  `/tmp/deploy-sc3-command-cli-final.log`.
-- Existing producer/read and timing/mutation compiled CLI regressions passed
-  (234.410s): `/tmp/deploy-sc3-cli-regression.log`.
-- Final vet, documentation links, generated field inventory and whitespace
-  checks passed.
-- The broad regular run excluding `^TestWorkerCLI` finished: installer 1311.207s,
-  worker 387.063s and coordinator 64.264s passed. Its earlier backup nil-declaration
-  failure was fixed; the complete final backup and coordinator checks above
-  replace that result. Log: `/tmp/deploy-sc3-regular.log`.
-- Logs, this checkpoint and a final changed-working-tree SHA-256 inventory are
-  retained in `dist/workspaces/shared-configuration-sc3-evidence/`. The inventory
-  includes pre-existing step-50/SC1/SC2 work; historical evidence is unchanged.
-
-CLI orchestration passed before the final missing-table guard; final backup tests
-cover that guard. This is scoped validation, not the complete milestone
-`make test`/race gate. Recovered and Signal command variants, provider replacement and
-shared activity remain outside SC3. Race and live/manual qualification remain
-deferred. No staging or commits were made.
-
-## Completed: shared configuration SC2 (step 51)
-
-Existing unrecovered Telegram-only gateways with admitted local backup commands
-now support quota, requiredness, allowed routes, policy health, context capabilities
-and explicit/default producer declarations while intake is disabled. Effective
-updates pause delivery, advance both scopes and require notification qualification;
-commands are re-enabled only by a later explicit YAML apply. Equivalent producer
-declarations retain runtime bytes, activation, observations and qualification.
-
-The implementation keeps the original producer and receiver, SQL command head,
-reduced actor/subject permissions, queued commands, saved results/replies, original
-reporting handoff, original observations and LED/foreign-client state. Quota
-reductions must fit retained work; access changes require settled delivery messages.
-Context policy cannot expand receiver authority. New typed receipts 34/39 and
-executable capability checks protect effective updates. Retained command-aware
-scope inspection supports declaration history, repeated updates, independent
-renewal and later command activity. Exact retries pin both notification and full
-backup declarations; completed declarations cannot replay over later edits.
-
-SC2 verification passed:
-
-- Focused config, worker, installer, coordinator and backup checks passed:
-  `/tmp/deploy-sc2-final-focused.log`.
-- Final dispatch checks passed (3.465s); the complete coordinator suite excluding
-  `^TestWorkerCLI` passed (71.619s): `/tmp/deploy-sc2-dispatch-final.log` and
-  `/tmp/deploy-sc2-workerctl-final.log`.
-- Both compiled isolated SSH producer scenarios passed (274.401s):
-  `/tmp/deploy-sc2-cli-pass.log`.
-- Final `go vet ./...`, documentation links, generated field inventory and
-  whitespace checks passed.
-- All four existing read/mutation timing and budget compiled CLI regressions
-  passed (374.330s): `/tmp/deploy-sc2-cli-regression.log`.
-- Regular `go test -timeout=35m ./... -skip '^TestWorkerCLI'` and `go vet ./...`
-  passed: `/tmp/deploy-sc2-regular.log` (installer 1166.924s, worker 426.271s,
-  backup 209.852s, coordinator 54.648s). This run began before the final coordinator
-  dispatch fix; the complete final coordinator suite and six CLI scenarios above
-  verify that source separately.
-- Logs, checkpoint and final changed-working-tree SHA-256 inventory are retained
-  in `dist/workspaces/shared-configuration-sc2-evidence/`. The inventory includes
-  existing step-50/SC1 work; their historical evidence remains unchanged.
-
-Other compiled CLI scenarios were excluded from the regular run; this is not the
-full milestone `make test`/race gate. Race and live/manual qualification remain
-deferred. No staging or commits were made.
-
-Recovered/Signal command migrations, new identities, provider changes, route
-definitions, report-route selection and
-derived backup freshness remain outside SC2. See the
-[shared configuration plan](docs/plans/shared-configuration.md).
-
-## Completed: shared configuration SC1
-
-The [shared configuration matrix and plan](docs/plans/shared-configuration.md)
-defines V0/VU/A0/AU/AD/AE/Q/R0/RD/RE states, current support and missing workflows,
-queue/ownership/qualification prerequisites, preservation contracts and SC2–SC8
-implementation dependencies. SC1 adds read-only planner guidance; it does not
-implement the pending migrations or add runtime admission authority.
-
-Notification `plan` now distinguishes unsupported producer, routing/freshness,
-provider/destination, shared activity and recovered changes. Implemented limits
-and explicit timing updates with active commands explain the separate disable/apply
-prerequisite. Missing migrations explain that disabling alone is insufficient.
-Backup planning directs gateway-relevant edits to notification planning because
-backup inspection does not establish command/recovery authority. Existing pending,
-drift, scope, helper and path checks retain precedence; no-op and unbound planning
-keep their previous behavior. Public JSON fields are unchanged.
-
-SC1 verification passed:
-
-- 130 state/change matrix cases plus conditional, read-only, redaction, no-op,
-  pending/drift/helper and backup-plan checks: `/tmp/deploy-sc1-planning.log`
-  (focused package run: 0.066s).
-- Coordinator regular tests excluding `^TestWorkerCLI`: 42.850s,
-  `/tmp/deploy-sc1-workerctl.log`; `go vet ./internal/workerctl` passed.
-- Compiled isolated read-mode SSH timing workflow: 146.118s,
-  `/tmp/deploy-sc1-cli.log`, including both workers' apply/resume/status/plan.
-- Documentation links, generated field inventory and whitespace checks passed.
-- Logs, checkpoint and SC1 file SHA-256 inventory are retained in
-  `dist/workspaces/shared-configuration-sc1-evidence/`.
-
-These are SC1 checks, not a new full `make test`/race gate. The original step-50
-source/evidence inventory remains unchanged. Race and live/manual qualification
-remain deferred.
-
-## Completed: step 50 (historical verification)
-
-An unrecovered Telegram gateway with admitted local backup commands can change
-heartbeat/evidence thresholds in an existing explicit
-`notification_worker.producers.backup-worker` declaration:
-
-1. Disable command intake in YAML and apply.
-2. Change only `max_silence_seconds` / `max_evidence_seconds`, plan and apply.
-3. Qualify the revised notification runtime and apply to resume delivery.
-4. Explicitly enable commands and apply when wanted.
-
-The implementation retains the original receiver and permission restrictions,
-reporting/delivery ownership, original observations, queued messages and commands,
-saved results/replies and LED disposition. Separate typed history pins the exact
-command authority. Both installed helpers must support timing migration before
-review permits a delivery pause. New producer declarations, other producer policy,
-provider/audience changes, recovered gateways and Signal command intake remain
-outside this step. Budget changes and timing changes remain separate operations.
-
-## Step-50 verification
-
-Focused declaration, storage, installer and coordinator tests pass, including
-read/mutation modes, repeated changes, interruption/resume, changed retry inputs,
-lost receiver authority, saved replies, original observations, alternating budget
-changes, qualification renewals and LED/foreign-client retention.
-
-- Focused log: `/tmp/deploy-yaml-step50-focused.log`.
-- Compiled isolated SSH timing and budget scenarios passed in read and mutation
-  modes (341.860s): `/tmp/deploy-yaml-step50-cli-final.log`.
-- Documentation links and the generated public-field reference passed.
-- `GOCACHE=dist/test-go-cache go test -timeout=35m ./... -skip '^TestWorkerCLI'`
-  and `go vet ./...` passed: `/tmp/deploy-yaml-step50-regular.log`.
-  The four relevant compiled CLI scenarios ran separately. Other compiled CLI
-  scenarios were excluded from this run; this is not the full `make test` gate.
-- Final installer/coordinator checks passed after cleanup (7.555s / 4.136s).
-- Whitespace checks passed. Logs, this checkpoint and a SHA-256 source inventory
-  are retained in `dist/workspaces/yaml-step50-evidence/`.
-- Race tests and live/manual qualification remain deferred.
-
-## Next work
-
-SC1–SC5 are complete. The approved [first-release consolidation](docs/plans/first-release.md)
-software work is complete. The next action is the operator live checklist.
-SC6–SC8 remain deferred implementation work rather than prerequisites for the
-core first release.
-Step 49 is already integrated: do not reapply its integration script or copy its old workspace over
-the root. Preserve existing work and `dist/checkpoints/`; no reset, cleanup,
-staging or commit is authorized by this checkpoint. No subagents were used.
-
-Remaining work includes recovered policy continuation and composition; provider identity/account lifetime changes; retired source identity reuse; command enrollment on
-activated gateways and new authority/audiences; recovered/legacy qualification;
-Signal intake and adoption/relinking; production LED mapping/device replacement;
-helper and worker lifecycle changes; public-field acceptance and release/onboarding
-work. Application local image builds/signing/SSH transfer, explicit private
-networking, and uptime/telemetry are planned separately in the roadmap.
-
-The user will perform live provider, Raspberry Pi/ARM64/LED and other host/hardware
-qualification manually after implementation. Do not request live credentials or
-count fixture evidence as live qualification. No current usability completion
-percentage is asserted; the historical 84/84 software score is a different milestone.
+# P0 paused at 06:11 Europe/Vienna on 2026-12-14
+
+**Stopped at the user's request. Do not restart tests automatically.** The
+test process and progress monitor were both stopped at 06:11:39. Hold
+publication and preserve the uncommitted worktree based on `f0c8d46`.
+The user requested isolated VMs and containers for the live rehearsal.
+Physical hardware, real providers, publication and commits remain out of scope.
+
+## December 14 checkpoint
+
+**P0 remains open.** All seven exact-kit profiles, both isolated container
+targets and all six VM targets passed. The full regular suite with its
+coordinator audit and vet, and the full race suite with its three audits,
+still need successful runs. The combined command exited 2.
+
+- Frozen kit `K=dist/pi-server-p0-20261214` contains 1,717 source files.
+  Source SHA-256 `f7688151ca26bce36cc3f32d887d999c1018787d32edcda81d620f9052635981`.
+  The initial `.tar.gz` verified 1,744 files and both images after extraction.
+  Its SHA-256 is `0dca16bd2fc8085fdcbff446ae5a6fc18d219364b448c22dafcecc8642396c9f`.
+- Private evidence `R=dist/workspaces/p0-20261214/verify`. See `combined.log`,
+  `retry.log`, `order.txt`, `frozen.log` and `initial-seal.log`. The initial
+  `checks.json` and packaged `EVIDENCE.json` predate the long runs. Preserve
+  the originals. Never share raw logs, fixture homes or keys.
+- The source digest now omits unstaged deletions consistently with the VM
+  export. Nine deleted paths had blocked packaging. The regression test
+  verifies that deleting a file still changes the digest.
+
+| December 14 evidence | Observed result |
+| --- | --- |
+| Build and offline probes | Both static helpers reproduced byte-for-byte. Both OCI archives loaded in a fresh store and rejected missing digests. Native amd64 SQLite/ownership probe passed with cgroups disabled. Both CLI preview matrices passed, ARM64 under emulation. |
+| Seven profiles, 03:06–04:22 | 334 catalog variants across full, reporting, commands, instances, custompaths, 120-second soak and capacity. The 1 GiB capture took 11.081 s and source-independent restore with application verification took 4.312 s. Find each `results.json` via the seven `E2E evidence:` lines in `combined.log`. |
+| Containers and VMs, 04:22–05:02 | Rootless recovery, calendar, user sandbox and image deployment passed. VM power cuts, missed schedule, storage faults, clock changes, 8,192-message backlog and concurrent/interrupted harness passed. Harness records are in `dist/e2e/vm-harness-ZJ7qQq8b/`. |
+| Native and packaging checks | All 3 mandatory recovery tests, 9 image-kit tests, 14 release-auditor tests and all 59 native integration cases passed with zero native skips. See `software/recovery-native.jsonl` and `application/catalog-native-integration/results.json`. Offline Signal SDK, relay and executable contract passed. The amd64 rebuild matched the packaged binary. |
+
+### Resume only when requested
+
+1. The first regular and race commands failed during package discovery.
+   Go encountered protected layers in `$R/load-store`. Both disposable image
+   copies were removed and `go list ./...` found 36 packages again. The
+   retry began at 05:59:40 and was interrupted during `regular-other` after
+   11m55s (exit 137, 1,888 passed, 84 skipped, zero failures at interruption).
+   `retry/regular-other.jsonl` is partial. Coordinator batches and the race
+   retry never started. Do not count either attempt as a software pass.
+2. **This checkpoint changes the working-tree digest.** Immediately before
+   editing this file it matched `$K/source/progress.md`. To finish the same
+   candidate, use a fresh, writable, isolated copy of `$K/source` outside
+   the working checkout. Check every file against `$K/SOURCE-INVENTORY.json`
+   and confirm the same source digest before and after the runs. Preserve
+   the working copy of this file and the frozen kit. A new source candidate
+   requires new matching evidence, including the seven profiles.
+3. Use Go 1.27.2, local sockets and writable test locks. From the verified
+   source copy, run the two outstanding targets sequentially with a **fresh**
+   evidence path. The original `$R/retry.sh` refuses to reuse its output.
+
+   ```sh
+   export GOMAXPROCS=4 GOPROXY=off GOCACHE=/tmp/deploy-review-go-cache
+   export DEPLOY_LED_FIXTURE=/home/sal/code/pi-status-led
+   next=$(mktemp -d /home/sal/code/deploy/dist/workspaces/p0-20261214/resume-XXXXXXXX)
+   set -o pipefail
+   make -j1 first-release-regular first-release-full-race \
+     FIRST_RELEASE_EVIDENCE="$next/software" 2>&1 | tee "$next/run.log"
+   ```
+
+   Expect hours. Keep the 30-second progress reports visible. Verify
+   coordinator coverage, vet and the race, installer and runtime audits.
+   Keep the interrupted combined attempt recorded separately. Reseal and
+   reverify a separate archive with the actual results and outstanding
+   physical checks before any release decision. The local packaging scripts
+   use hardcoded paths, including the original archive destination.
+
+## Consolidation on December 14
+
+The [architecture review](docs/development/architecture-review-2026-12-14.md)
+records the baseline and four implementation passes. Keep the existing
+feature freeze and publication hold. The December 14 kit includes all four passes.
+
+### Fourth pass
+
+- Backup setup now separates admission, locked coordination, preparation
+  and enrollment. All 24 runtime operations use one option list. A comparison
+  with the previous pass confirmed the same allowed options for each command.
+- Inventory validation still checks all hosts. Five worker examples and 80
+  generated inventory variants produced the same 47 policy fingerprints
+  and 38 validation errors as before.
+- The sandbox blocked the local gateway socket and the first selection
+  reached its 40-second limit. With local sockets enabled, the final backup
+  selection passed 83 tests and 188 subtests in 25.1 seconds with no skips.
+  See `dist/workspaces/architecture-20261214/fourth/final.jsonl`.
+  The config and CLI packages, focused backup and config race tests,
+  `go vet ./...`, `make docs-check` and `git diff --check` passed.
+
+### Third pass
+
+- Separated installer preflight, stopped worker migration, publication and
+  service verification. Retained all seven journal phases and the check for
+  operator edits between service stop and unit replacement.
+- Mapped the 20 delivery journal names to their original installer changes
+  and backup scopes. The worker shares preflight and migration checks across
+  delivery policies. Direct token rotation, command history and LED evidence
+  retain their separate requirements.
+- The 54 selected worker tests, CLI package and focused race checks in the
+  installer, worker and coordinator passed. Installer checks covered durable
+  interruptions, authority drift, recovery, delivery, Signal, Telegram and
+  LEDs. The combined Signal run reached 48 seconds. Splitting supervision,
+  profiles and adoption into bounded groups passed all 11 tests.
+- The final short coordinator run passed 271 tests with zero skips in
+  53 seconds. It ran locally with Unix sockets enabled. See
+  `dist/workspaces/architecture-20261214/third/final/worker-fast.jsonl`.
+  `go vet ./...`, `make docs-check` and `git diff --check` passed.
+
+### Second pass
+
+- The CLI separates application, worker and internal commands. The installer
+  checks the managed executable and recovery helper in one place. Their
+  revisions can still differ.
+- Shared verification updates read the journal once to select among eight
+  candidates. All 13 intent versions retain their child names and gateway
+  operations. The combined selection tests caught initial Telegram command
+  enrollment being treated as credential rotation. Filling in account and
+  bot name now follows the existing enrollment validator. Simultaneous
+  credential changes remain rejected.
+- The short worker target passed 270 tests with zero skips in 52 seconds,
+  including interruption and retry scenarios. A local Unix socket required
+  a repeat outside the sandbox. The successful log is
+  `dist/workspaces/architecture-20261214/second/local/worker-fast.jsonl`.
+  The CLI package, selected installer tests and focused race checks in all
+  three changed packages passed. The first combined installer selection hit
+  its 35-second limit. Each of its four groups passed separately, the
+  slowest in 23.5 seconds. `go vet ./...`, `make docs-check` and
+  `git diff --check` passed.
+
+### First pass
+
+- Monitor previews describe each operation. Status and guided setup use typed
+  observations. An isolated three-role status probe sent one verified ARM64
+  helper (38,735,452 bytes), down from three (116,206,356 bytes) for the same
+  catalog. The backup error retained its code and hint while the other two
+  roles stayed visible. The test used a local SSH stand-in. No Pi was contacted.
+- The monitor reads the shared protocol receipt type. Delivery selection now
+  recognizes route changes and shares journal inspection across candidate
+  handlers. Installer checks and runtime admission inputs were consolidated.
+  Backup keeps all 25 persisted scope numbers. Inventory validation still
+  checks every host and reports the affected provider field path.
+- Use [the fast worker target](docs/development/README.md#local-worker-feedback)
+  for partial feedback. The local run passed 267 coordinator tests with zero
+  skips in about one minute. It intentionally excludes compiled
+  `TestWorkerCLI*` cases. The log is
+  `dist/workspaces/architecture-20261214/worker-fast.jsonl`.
+- Focused tests passed for backup interruption, route changes, managed delivery,
+  gateway admission and recovery, CLI previews and the local SSH bootstrap.
+  Focused race checks passed in seven packages. Full configuration and
+  notification protocol tests, `go vet ./...`, `make docs-check` and
+  `git diff --check` passed. Tests that need Unix sockets used a local run
+  outside the restricted sandbox.
+
+At the end of consolidation the full compiled CLI matrix, full race and
+release suites, live services, restore drills and hardware checks were pending.
+See the [December 14 checkpoint](#december-14-checkpoint) for subsequent results.
+Before release, exercise the new grouped status timeout on the Pi and repeat
+the delivery-route CLI and interruption scenarios on the new candidate.
+Keep validation of unrelated worker policy strict until its scope is decided.
+Returning to guided init with two existing files remains in the UX plan.
+
+## Previous verification before the December 14 rebuild
+
+The user stopped the application release check at 00:34 Europe/Vienna.
+Do not restart long tests automatically. The local timing and runner changes
+below postdate the frozen December 13 kit. Preserve that kit and its logs.
+Before the next exact-kit run, snapshot the updated source and assemble a new
+distribution. The old archive's embedded evidence still lists pending checks.
+
+The previous session took about 4 h 27 min. Its private evidence is in
+`dist/workspaces/p0-20261212/resume-VycsPDBx/`. See `checks.json` and
+`STOPPED.md` there.
+
+| Stage | Elapsed | Result on the December 13 source |
+| --- | --- | --- |
+| Two Signal regression tests | 29 min | Both passed under race instrumentation |
+| Native fixtures | 51 min | All 59 passed without skips. Repeated Signal recovery took 27 min 29 s. |
+| First-release software check | 2 h 16 min | Regular suite, vet, core race, installer, runtime and native recovery audits passed. The coordinator batches took 64 min. |
+| Application release check | 50 min | Regular tests and vet passed. The user stopped the full race suite. Isolated, VM and seven exact-kit profiles had yet to run. |
+
+Use the [combined release check](docs/development/README.md#release-verification)
+when both gates are needed. `make release-check-all` shares the full regular
+suite, vet and one full race run. The separate 15-minute recovery check and
+the native fixture suite retain their own budgets. The runner reports elapsed
+time every 30 seconds. Inspect the plan with `make -n release-check-all`.
+Keep stderr visible during a run. Check the latest stage before waiting
+again and keep the user informed during long tests.
+
+Short checks passed, including 48 Python tests, docs, catalog references and
+the field inventory Go test with and without race instrumentation. The runner
+tests simulate missing results, a silent child and cancellation. Evidence
+is in `dist/workspaces/test-timing-mG6G2fzp/`. The full combined run has
+not been timed or qualified yet.
+
+To review the previous timings without starting tests, run
+
+```sh
+R=dist/workspaces/p0-20261212/resume-VycsPDBx
+python3 scripts/test_progress.py report "$R/software/regular.jsonl" \
+  "$R/software/race.jsonl" "$R/native/internal-notification-install.jsonl"
+```
+
+## December 13 verification setup (historical)
+
+The new candidate is `dist/pi-server-p0-20261213`. Keep the December 12
+candidate and its logs intact. The source digest includes this file. After
+the snapshot, record outcomes in the ignored evidence directory and check
+the final archive against the frozen tree before sharing anything.
+
+```sh
+R=dist/workspaces/p0-20261212/resume-VycsPDBx
+K=dist/pi-server-p0-20261213
+export GOMAXPROCS=4 DEPLOY_LED_FIXTURE=/home/sal/code/pi-status-led
+export GOCACHE=/tmp/deploy-review-go-cache GOPROXY=off
+export E2E_BROWSER=/home/sal/.cache/ms-playwright/chromium-1155/chrome-linux/chrome
+```
+
+- `$R/fixture.log` covers the two Signal regressions interrupted at the pause.
+  Require both tests to finish. The full native run also requires zero skips.
+- `$R/quick.log` records 444 documentation links, the public field contract,
+  264 catalog mappings and 41 Python tests. Both static helpers rebuilt
+  byte-for-byte, so their verified OCI archives can be reused.
+- The previous `--kit` run added a helper layer. Use `--exact-kit "$K"`
+  for the seven profiles to import the packaged image unchanged and audit
+  each record against the source, operator, catalog, archive and image.
+  Keep the concurrency and interruption harness on the independent VM kernel.
+- `$R/checks.json` and the sealed distribution's `EVIDENCE.json` record the
+  gate outcomes. Missing or pending results do not count as passes. Check
+  for running jobs before retrying and keep each attempt in a new directory.
+  Run the heavy suites sequentially with the original deadlines.
+
+```sh
+make first-release-software-check FIRST_RELEASE_EVIDENCE="$R/software"
+make release-check E2E_RELEASE_KIT="$K" E2E_EVIDENCE_DIR="$R/application"
+```
+
+For a separate profile run use
+`python3 scripts/test-worker-release.py --browser "$E2E_BROWSER" --exact-kit "$K"`.
+The 120-second soak checks the driver only. The physical recovery drill and
+live checklist remain separate even after a software pass.
+
+## Release priorities
+
+### P0 — Release blockers
+
+- [x] Fix unsafe dry runs and verify both flag positions.
+- [x] Build and verify the frozen December 14 distribution for both architectures.
+- [x] Complete the requested VM/container rehearsal, including application recovery.
+- [ ] Pass the software release checks against that exact build.
+- [ ] Reseal and verify a distribution with the final evidence.
+- [ ] Complete the applicable [live qualification checklist](docs/development/first-release-live.md).
+- [ ] Demonstrate backup and application recovery on real hardware.
+
+The last two items remain outside the VM/container scope. See the
+[December 14 checkpoint](#december-14-checkpoint) for the current evidence.
+
+### P1 — Before public availability
+
+- [ ] Complete the ten phases of the [UX masterplan](docs/plans/ux-simplicity.md)
+  toward the 9/10 target. Reuse verified P0 work where it meets the plan's criteria.
+- [ ] Simplify host preparation and guide users through changes to existing
+  projects without requiring manual YAML edits for common workflows.
+- [ ] Verify upgrades and recovery from interrupted operations.
+- [ ] Have someone unfamiliar with Deploy complete installation independently.
+
+### P2 — After release
+
+Keep the feature freeze in place through release. Revisit these items in
+the [roadmap](docs/roadmap.md) afterward.
+
+- [ ] Extend monitoring capabilities.
+- [ ] Add advanced configuration options.
+- [ ] Evaluate additional integrations.
+- [ ] Consider further performance optimizations beyond demonstrated release needs.
+
+## Historical checkpoint at 01:51 Europe/Vienna on December 13
+
+The three remaining jobs were interrupted at this pause. Results below
+describe the earlier tree. See the current verification section above for
+the resumed work.
+
+### What changed
+
+- Fixed trailing `--dry-run` on service actions and other positional commands.
+  The original compiled CLI reached the SSH recorder on `restart prod --dry-run`.
+  The fixed CLI handles both flag positions, rejects conflicting flags and
+  unexpected extra operands, and avoids live access during pruning previews.
+  Use `--list` for exact retention inventory. See `internal/cli/main.go`,
+  `internal/deployment/ops.go`, `internal/deployment/deploy.go`,
+  **untracked** `internal/cli/everyday_test.go`, and `docs/applications.md`.
+- Built a separate Linux amd64/ARM64 kit, including launchers, matching
+  helpers, offline backup images, Signal executables, source and checksums.
+  The previous `dist/pi-server-candidate/` was left untouched.
+- Updated only the simulated service manager in
+  `internal/notification/install/signal_service_integration_test.go` after
+  the initial kit build. A verifier may exit when it sees `remove.json`
+  before the manager calls Stop. The fixture retained its old PID and
+  inspection failed on a missing `/proc/PID/stat`. It now consumes confirmed
+  child exits, clears stale state and checks the inactive state on inspection.
+  Production identity checks and deadlines were preserved. **Verification
+  of this last test change was interrupted.**
+
+## Local evidence and results
+
+Evidence root `P=dist/workspaces/p0-20261212` is ignored by Git. It contains
+the logs below, build scripts, `git-at-pause.txt`, `CHANGES.patch`,
+`SOURCE-INVENTORY.json` and the preceding `progress-before-pause.md`.
+Keep raw evidence private. Some disposable test directories can contain keys.
+
+| Check | Result at pause | Evidence under P |
+| --- | --- | --- |
+| CLI normal and race tests, docs, vet, integration-tag vet | Passed. The negative control proved a real restart reached fake SSH. | `before.log`, `cli.log`, `cli-race.log`, `local-gate.log`, `vet.log`, `vet-native.log` |
+| Image kit and release auditor tests | 9 and 14 passed | `kit-tests.log`, `audit-tests.log` |
+| Offline kit | Both helpers reproduced byte-for-byte, both images loaded in clean storage, absent digests refused. Native amd64 runtime probe passed with cgroups disabled. CLI previews passed on amd64 and emulated ARM64. Both Signal binaries matched offline rebuilds. | `reproduction.json`, `image-load.json`, `validator-runtime-profile.json`, `offline-cli.json`, `signal.log` |
+| Seven end-to-end release profiles | All passed on the same initial source and operator, 334 variants. Included a short soak, not a 48-hour run. The 1 GiB SQLite drill took 15.265 s to capture and 6.104 s to restore and verify via the app. | `e2e.log` lists the seven `dist/e2e/worker-*/results.json` paths. Capacity run `worker-gch9rfbe`. |
+| Local recovery and VM checks | Source-independent app recovery, image deployment, backup recovery, 12 power-loss scenarios, schedule, storage, clock and harness interruption/concurrency passed. User-bus refusal and two queue drain deadline failures passed on a sequential rerun with original limits, including all 8,192 messages. | `isolated.log`, `harness-vm.log`, `pressure-retry.log`, `isolated-serial.log` |
+| First-release gate | Regular suite passed all 38 mandatory results and all coordinator batches. Base race stage passed. Stopped in backup race. Remaining race and native recovery stages pending. | `local-gate.log`, `local/regular.jsonl`, `local/base-race.jsonl`, `local/backup-race.jsonl`. Earlier `software/` run hit sandbox socket/lock restrictions. |
+| Full application race suite | Interrupted, no aggregate pass. Backup, CLI, deployment and monitor packages had passed. | `race-all.log` |
+| Native fixtures | First run had three Signal failures. Both delivery tests passed on retry. Repeated recovery and verifier replacement exposed the stale PID. Reproduced recovery separately before the fixture change. Post-fix run stopped during installer tests. | `native/`, `native-retry/`, `recovery.log`, `native-fixed/` |
+
+The interrupt generated terminal failures in `local/backup-race.jsonl` and
+`native-fixed/internal-notification-install.jsonl` at 01:51:27. Treat them as
+incomplete. The verification runs need local loopback, Unix sockets and writable
+test locks. Use the existing isolated test environments and run heavy suites
+sequentially to reduce contention. Leave host limits unchanged.
+
+### Original resume instructions from the pause
+
+1. **Verify the fixture fix first.** From the repository root, use Go 1.27.2
+   and a fresh evidence directory. The pinned LED checkout was available at
+   `/home/sal/code/pi-status-led`. The previous Go cache was in
+   `/tmp/deploy-review-go-cache` and may disappear on reboot.
+
+   ```sh
+   export GOMAXPROCS=4 DEPLOY_LED_FIXTURE=/home/sal/code/pi-status-led
+   P=dist/workspaces/p0-20261212
+   R=$(mktemp -d "$P/resume-XXXXXXXX")
+   go test -race -tags=notificationintegration -count=1 -timeout=90m \
+     -run '^Test(NativeManagedSignalRepeatedRecovery|SignalServiceNativeExecutable)$' \
+     ./internal/notification/install
+   python3 scripts/test-worker-native.py "$R/native"
+   ```
+
+2. Freeze the final source before collecting matching build evidence. Rerun
+   `make first-release-software-check FIRST_RELEASE_EVIDENCE="$R/software"`
+   and the outstanding [application release checks](docs/development/README.md#release-verification),
+   including the full race suite. Preserve old logs and use fresh output
+   paths. The combined `make release-check` has no recorded pass for this tree.
+3. **Rebuild and reseal before sharing.** The verified 1,727-file archive
+   `dist/pi-server-p0-20261212.tar.gz` has SHA-256
+   `1e14b48df9554ec455ca35efa6f2ae1a86456d8b20f5aa165c58e8c7f1b9c80d`.
+   It contains the earlier source (`bc16a0f7…`). The directory
+   `dist/pi-server-p0-20261212/` was refreshed after the fixture fix
+   (`e6256455…`). Both production executables were byte-identical.
+   **The directory's checksums and evidence are stale.** This checkpoint
+   also changes the source digest because the catalog hashes `progress.md`.
+   Use `$P/snapshot.py`, `$P/smoke.py` and `$P/seal.py` as local references.
+   They hardcode the staging path. Preserve the prior candidate and update
+   `checks.json` only from actual results. Rebuild images for any changed
+   helper. Verify extracted checksums and both images. Repeat the seven
+   profiles on the frozen source using `scripts/test-worker-release.py`
+   with `--kit` and `--browser /home/sal/.cache/ms-playwright/chromium-1155/chrome-linux/chrome`.
+4. Keep [live qualification](docs/development/first-release-live.md) pending
+   unless the user changes the scope. Local testing cannot qualify a physical
+   Pi, real delivery, or production backup and recovery.
+
+---
+
+# Historical E2E catalog progress — paused 2026-11-23
+
+The user requested a break and this new checkpoint, to continue the next evening.
+Work is **paused, not complete**. Do not restart tests until the user resumes.
+
+## Objective and agreed scope
+
+Implement the complete catalog in `docs/development/e2e-test-catalog.md` (264
+families across 21 areas), including deployments, workers, backup/capture,
+restore, recovery, retention, monitoring, notifications and operational faults.
+
+User decisions:
+
+- Live Telegram/Signal accounts and native ARM/hardware cases remain manual.
+- Use configurable **1 GiB** software data, **300-second capture** and
+  **600-second restore** budgets. These defaults were explicitly approved.
+- Preserve existing work; no commit, reset, deployment or external messaging was
+  requested. There are many preexisting changes in this worktree.
+
+A reference for every catalog family does **not** establish full E2E coverage.
+Synthetic admissions, mocks, actual containers/VMs, native FFI and manual target
+qualification must remain distinguished. Do not claim all possible behavior is
+proven. The 48-hour endurance runner is implemented but has not run for 48 hours.
+
+## Safe state at the pause
+
+- Seven-profile release run was deliberately interrupted during its first
+  `full` profile. Record: `dist/e2e/worker-05h8zh2z/results.json`.
+  **104 assertions passed**, 24 phases completed; cancellation occurred in
+  `interrupted_transfers`. Record correctly says failed/interrupted, not passed.
+  All three run-owned containers and its network were removed and verified.
+  Other six profiles were not started by this invocation.
+- The aggregate race run was deliberately stopped in the final package,
+  `internal/notification/install`. It had run about 140 minutes. Final package
+  outcomes: 26 passed, relay failed earlier from host inotify exhaustion, install
+  interrupted by this pause, eight packages had no tests. This is NOT an
+  aggregate pass. Relay independently passed its entire race suite afterward.
+- The separate prerequisite VM was stopped; its disposable 32 GiB disk,
+  bootstrap store and runtime directory were removed. The prototype had reached
+  baseline enrollment, **not** the new prerequisite faults. No result is claimed
+  for those faults.
+- Prior diagnostic realms and completed VMs were already cleaned up. No new
+  host kernel limits were changed. Never use a global Podman reset.
+- Root source was frozen during the interrupted release attempt. Updating this
+  file changes its source digest; a future final release run must use the final
+  frozen source. Do not edit source or this file during that run.
+
+Persistent handoff directory: `dist/e2e/pause-2026-11-23/` (ignored local evidence).
+It contains:
+
+- `logs/`: copies of `/tmp/deploy-catalog-*.log`, `*.jsonl`, and replay helper;
+- `prerequisite-prototype/`: the three scratch files described below;
+- `deploy-prerequisites-method.txt`: just the new, unverified scenario method;
+- `deploy-prerequisites-paused-records.tar`: partial VM evidence;
+- `previous-progress.md`: the complete previous November 18 checkpoint;
+- `git-status.txt` and `tracked-changes.patch`: snapshot aids, not a replacement
+  for the worktree (the patch excludes untracked files);
+- aggregate package-outcome JSON summaries.
+
+Run directories can contain disposable private keys or tokens. Keep evidence
+local; do not commit/publish directories wholesale. `/tmp` may disappear after
+reboot; use the persistent copies. No changes were committed.
+
+## Implemented in the latest work
+
+### Catalog and release evidence
+
+- `scripts/check-e2e-catalog.py` validates all 264 IDs, methods and Go supporting
+  references; `scripts/e2e/catalog-links.json` records explicit profile limits.
+  `make test-e2e-catalog` writes `dist/e2e/catalog-index.json`.
+- All families now have a supporting reference or manual boundary. Manual-only
+  IDs in the index: SCH-02, NOT-16, TEL-09, TEL-10, SIG-19, LED-02. This count is
+  a navigation aid, not a completion percentage.
+- Release driver/checker now require seven matching, cleanup-verified profiles:
+  full, reporting, commands, instances, custompaths, 120-second soak, capacity.
+- Python evidence tests now include capacity size/budget rejection and actual
+  cancellation cleanup. Six tests passed.
+- Release Make dependencies include native offline integration and actual VM
+  monitor backpressure, alongside existing deployment/storage/time gates.
+
+### New actual software boundary cases
+
+- ENV-07: actual backup/monitor/notification unit symlinks and hardlinks refuse
+  ownership adoption; preserve original bytes and existing runtime.
+- ENV-05: real SSH platform inspection with explicitly injected unsupported OS,
+  32-bit/unsupported architecture and root UID refuses before bootstrap.
+- ENV-10: fresh setup under actual OOM, task-limit and tmpfs ENOSPC faults,
+  followed by exact unchanged-intent recovery.
+- INV-08: malformed and stalled actual Podman inventory responses give bounded,
+  explicit partial inventory while retaining usable known-service information.
+- RET-06: protection added before busy-prune retry; three independent public
+  pin/prune races, with exact restoration of acknowledged protected snapshots.
+- RET-12: automatic maintenance and manual pruning agree; pin, exact restore
+  and repeated maintenance checks.
+- ARC-12: actual archive bind-mount alias cannot acquire a second writer while
+  an actual capture is blocked. Existing committed backup remains restorable.
+- OPS-04: status/monitor/archive inspection stays bounded during a backpressured
+  real 32 MiB SSH snapshot stream plus repeated real fdatasync writes.
+- CAP-14: actual concurrent SQLite writer latency, CPU/RSS/WAL observations.
+- TEL-07: production dispatcher/Telegram adapter over local TLS preserves
+  Unicode, emoji, combining characters and literal markup; oversized input is
+  rejected before any HTTP request. Race test passed.
+- DEP-17: actual application drops its table then fails candidate startup.
+  Default rollback refuses to pretend data was restored; explicit documented
+  snapshot restoration allows predecessor recovery with exact rows.
+- PKG-08: three actual ELF truncation offsets during SSH helper staging, plus
+  lost committed source acknowledgements and unchanged-intent resume.
+- WEB-07: actual RPC/browser pagination with 513 explicitly synthetic receipts
+  exposes an incomplete window, avoids false queue-clear and preserves cursors.
+- WEB-11: real monitor policy revision history exposed through browser.
+
+### 1 GiB capacity/RTO gate
+
+New `scripts/e2e/capacity.py`, `capacity` runner profile and
+`make test-worker-e2e-capacity`:
+
+- Deterministic 1 MiB BLOB rows and real index in the actual application's SQLite.
+- Real capture, source SSH stopped, exact pull and independent checks of every
+  BLOB, schema/index and integrity; boots the actual restored application image.
+- Enforces dataset and capture/restore budgets; checks free space first.
+- Cleans the fixture, restores policy and proves ordinary capture still works.
+- Config knobs: `E2E_DATASET_MIB`, `E2E_CAPTURE_BUDGET_SECONDS`,
+  `E2E_RESTORE_BUDGET_SECONDS` (defaults 1024/300/600).
+- Passed diagnostic record:
+  `dist/e2e/worker-r7jsgeo6/debug-1795387505324323249/results.json`.
+  Payload 1,073,741,824 bytes; snapshot 1,075,175,424 bytes;
+  capture 10.592 seconds; restore plus application startup 4.925 seconds.
+  This is software fixture performance, not target hardware qualification.
+
+### Real VM storage and monitoring
+
+- `internal/backup/storage_vm_integration_test.go` and
+  `scripts/vm-storage-driver.sh`: real archive copy to a different ext4 disk,
+  custom recovery-state directory, explicit takeover advances epoch exactly
+  once, preserves pins, rejects old writer, exact old/new restore. Original disk
+  reconnected kernel-read-only remains historical; no false remote-fencing claim.
+- Full fresh storage VM passed copied-disk cases plus missing/wrong/reconnected
+  disk and all ten EIO/ENOSPC publication boundaries:
+  `dist/e2e/catalog-vm-copied-disk/{results.json,run.log}`.
+- `internal/monitor/backpressure_vm_integration_test.go`: 64 real HTTP probes,
+  production 6 MiB outbox, 128 batches/8192 original messages; saturation stays
+  explicit and blocks false recovery, actual Unix gateway drains exact original
+  reports, then fresh recovery. Only admission is synthetic.
+  Fresh full pass 865.45 seconds:
+  `dist/e2e/catalog-monitor-backpressure/{results.json,run.log}`.
+
+### Production fix found by tests
+
+`internal/quadlet/templates.go`: HealthCmd now uses literal command text so
+inner quotes do not acquire literal backslashes. Actual regression in
+`internal/deployment/readiness_integration_test.go`: delayed readiness and
+alternating flapping health must respect stable readiness or roll back exactly,
+for both binary and image deployment.
+
+Real VM deployment/Chromium/database suite passed (147.51 seconds):
+`dist/e2e/catalog-readiness/{results.json,run.log}`.
+Affected quadlet/deployment packages separately passed race tests after the fix.
+
+## Verification already obtained
+
+Logs mentioned here are also copied to `dist/e2e/pause-2026-11-23/logs/`.
+
+| Gate | Result / evidence |
+| --- | --- |
+| Ordinary full Go suite | 28 tested packages passed; `deploy-catalog-full-normal-current.jsonl` |
+| Aggregate Go race | 26 package passes; relay infrastructure failure and install cancelled at user pause; do not report green |
+| Entire relay race retry | Passed 115.116s; `deploy-catalog-relay-race-current.jsonl` |
+| Quadlet + deployment race after fix | Passed; `deploy-catalog-readiness-packages.log` |
+| Tagged Go vet | Passed; `deploy-catalog-vet-final.log` |
+| Python evidence tests | Six passed; `deploy-catalog-python-current.log` |
+| Docs | Passed 429 links in 55 files plus public-field contract; `deploy-catalog-docs-current.log` |
+| Catalog index | All 264 references/manual boundaries validate, no unmapped family |
+| Native offline integration | 58 selected integration cases passed; `dist/e2e/catalog-native-integration-current/results.json` |
+| Actual libsignal SDK/FFI artifact | `dist/e2e/catalog-native-relay/linux-amd64/build.json`; native contract race and actual isolated relay tests passed |
+| Actual LED daemon | Multiincident/expiry passed race; `deploy-catalog-led-multiincident-2.log` |
+| Telegram TLS matrices | Both adapters passed race; `deploy-catalog-telegram-tls.log` |
+| Telegram Unicode/bound | Passed race; `deploy-catalog-telegram-unicode.log` |
+| VM power cuts | 28 boundaries passed; `dist/e2e/catalog-vm-passed/run.log` |
+| VM schedule/DST/reboot | Passed; `dist/e2e/catalog-vm-schedule/` |
+| VM CPU/RAM/time | Passed; `dist/e2e/catalog-vm-resources/` |
+| Independent-kernel harness | Concurrent realms + interrupted bootstrap/enrollment cleanup passed; `dist/e2e/catalog-vm-harness/` |
+| Commands profile | Clean 19-variant pass; `dist/e2e/worker-sa_fim80/results.json` |
+| Seven-profile final gate | Interrupted at user pause; must rerun after final changes |
+
+Additional successful diagnostic records in removed realm `worker-r7jsgeo6`:
+
+- `debug-1795386860261462949`: partial inventory failures.
+- `debug-1795386930292107737`: pin-before-prune retry passed; later unrelated
+  replay-label collision was corrected.
+- `debug-1795387005447480489`: real pin/prune concurrency, platform and resource
+  boundaries passed after repeatable unique restore labels were fixed.
+- `debug-1795387151262394365`: real I/O-pressure inspection and stream/deployment.
+- `debug-1795387346909345004`: archive alias writer exclusion and capture kill.
+- `debug-1795387505324323249`: 1 GiB capacity/restore budgets.
+
+Some historical/debug runs intentionally failed overall because source changed
+mid-run or a later fixture failed. Their successful assertions are supporting
+variant evidence only. Do not present them as clean release runs.
+
+Signal uses the pinned libsignal implementation for the native gate. Names and
+historical compatibility tests containing `signal-cli` do not prove that the
+current native gate runs signal-cli. Live provider behavior remains manual.
+
+## Unfinished prototype: actual Linux prerequisite variants
+
+Original scratch copy: `/tmp/deploy-catalog-prerequisite-audit`.
+Its `.git` is a symlink to the root repo for **read-only** source enumeration.
+Never run git mutations there. The VM guest initializes its own separate git.
+The scratch copy was used to avoid changing the frozen release candidate.
+
+Persistent prototype files are in the handoff directory. They are **not merged
+into root source** and **not validated**. The new method is
+`CatalogScenarios.kernel_prerequisite_refusals`; scratch runner adds a
+`prerequisites` profile; scratch VM driver runs that profile instead of the
+concurrent harness.
+
+Intended cases on fresh app2, with exact runtime image preloaded:
+
+1. Remove only podman/1000 subordinate UID mappings; actual public apply refuses.
+2. Same for subordinate GID mappings. `podman system migrate` removes cached
+   user namespace before each test and repair.
+3. Owned sshd drop-in `RestrictNamespaces=~user`; actual SSH `unshare` must fail,
+   then public setup refuses. Restore drop-in and sshd afterward.
+4. Actual `user@1000.service` `Delegate=no`, restart manager; setup must refuse.
+5. Repair all prerequisites, resume retained setup identity, real capture and
+   exact restore, then uninstall the extra worker.
+
+Important audit issue: catalog ENV-02 asks for specific preflight refusal before
+partial enrollment. `workerHostPreflight` in
+`internal/backup/worker_setup_host.go` checks cgroup v2, linger, manager, tools and
+storage, but not subordinate maps, userns or delegation. A later actual Podman
+self-test may safely leave resumable setup and source grants. The draft accepts
+that recoverable staging, so it does **not yet satisfy the stronger catalog
+wording**. Determine actual behavior, then fix any real product gap rather than
+weakening the oracle. Also verify `Delegate=no` really removes usable delegation;
+residual ownership or existing namespace state must not make the fault vacuous.
+Cgroup-v2 absence itself was considered but not added to this prototype.
+
+The paused VM had reached baseline worker capture only. Its host log is
+`logs/deploy-catalog-prerequisites-vm.log`; partial guest records are archived.
+Do not assume any of the five new cases passed.
+
+## Remaining catalog work to audit honestly
+
+- ENV-02 prototype above, including specific preflight behavior.
+- ENV-08: full fresh-enrollment host-mutation interruption matrix. Existing Go
+  SIGKILL tests and real lost-ack scenarios do not cover every fresh mutation.
+- PKG-06: actual container helper upgrade with queued work and interrupted
+  activation. Strong existing CLI/SSH fixture in
+  `internal/workerctl/cli_command_helper_test.go::testSharedCommandHelperCLI`
+  preserves completed/pending command ledgers across two actual ELF changes,
+  but its manager/image qualification is synthetic. Proposed actual variant:
+  append a harmless ELF trailer, build a matching OCI helper layer, use public
+  `artifacts.helper/helper_sha256/image`, retain real queued reports/commands,
+  interrupt source acknowledgement, resume and assert identities/results and
+  eventual exact delivery. No new implementation written yet.
+- REC-09: mixed recovered catalog/control/payloads from genuinely different
+  archives or generations. Existing foreign-checkpoint and stale-control tests
+  are partial. Proposed actual test uses independently enrolled app2 archive
+  and main archive, detached copies, public recovery refusal, unchanged bytes
+  and exact unaffected historical restore. No new implementation written yet.
+- NOT-09: prolonged-outage reminder/daily-period matrix still relies on synthetic
+  clock variants; check requirements against actual scheduler/VM evidence.
+- Universal graceful-stop/SIGKILL/VM checkpoint matrix is not complete merely
+  because 28 real VM boundaries and many fixture crashes passed.
+- Review every supporting-file-only mapping for required profile/variant gaps;
+  do not use `--require-mapped` as a coverage completion gate.
+- Final same-source seven-profile release gate, remaining install race suite,
+  and any checks required by subsequent changes.
+- Manual live providers/native ARM/hardware and full-duration endurance remain
+  explicit, never silently counted as automated passes.
+
+## Resume procedure
+
+1. Read this file, current worktree status, catalog and handoff evidence. Preserve
+   unrelated edits. No subagents unless user or applicable instructions request
+   delegation; current instructions prohibit proactive agent spawning.
+2. Work on the unfinished prototype/gaps before freezing source again. Preserve
+   only intended prototype changes when merging; the saved full files are older
+   snapshots and must not overwrite intervening root edits wholesale.
+3. Run host realms sequentially: overlapping host systemd containers exhausted
+   the host per-user inotify allowance (fsnotify EMFILE). Use an independent VM
+   kernel for concurrency tests; never raise developer host kernel limits.
+4. After implementation, run appropriate targeted checks, docs and catalog
+   checks. Finish documentation/progress edits before the final evidence run.
+5. Freeze source, run seven-profile gate and inspect all cleanup/source/artifact
+   identities. A new source edit invalidates the source-equality check.
+
+Useful commands (not started during the pause):
+
+```bash
+make test-e2e-catalog
+make docs-check
+python3 -m unittest discover -s scripts/e2e -p 'test_*.py'
+
+# Final sequential seven-profile run; do not edit source while running.
+python3 scripts/test-worker-release.py \
+  --browser /snap/bin/chromium --kit dist/first-release-final
+
+# Independently finish the cancelled final race package.
+GOMAXPROCS=4 DEPLOY_LED_FIXTURE=/home/sal/code/pi-status-led \
+  go test -race -json -count=1 -timeout=180m ./internal/notification/install
+
+# Configurable capacity gate, using the approved defaults.
+make test-worker-e2e-capacity
+```
+
+For the scratch prerequisite VM (reconstruct scratch from current source and
+apply the intended prototype first; kit exists in the root repo):
+
+```bash
+DEPLOY_TEST_VM_HARNESS=1 DEPLOY_TEST_VM_SCHEDULE=1 \
+DEPLOY_E2E_VM_KIT=/home/sal/code/deploy/dist/first-release-final \
+TMPDIR=/home/sal/code/deploy/dist/e2e/vm-work \
+  bash scripts/test-deploy-vm-crash.sh
+```
+
+That command must run from the intentionally modified scratch tree to select
+its prerequisite driver. The ordinary root HARNESS driver tests concurrency.
+The previous attempt used KEEP_FAILED_ENVIRONMENT for diagnosis; it was fully
+removed at this pause. No need to retain a large VM disk unless debugging.
+
+Some tools need approved unsandboxed execution for Go cache, rootless Podman,
+QEMU and loopback access. Prior authorized runs used escalation. Do not expose
+secret file contents or send any messages externally.

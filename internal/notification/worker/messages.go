@@ -295,10 +295,7 @@ func (s *Store) Cancel(ctx context.Context, p protocol.Producer, id string, seq 
 	})
 }
 
-type ReceiptPage struct {
-	Receipts []protocol.Receipt `json:"receipts"`
-	Cursor   protocol.Cursor    `json:"cursor"`
-}
+type ReceiptPage = protocol.ReceiptPage
 
 func (s *Store) Receipts(ctx context.Context, c protocol.Cursor, limit int) (page ReceiptPage, err error) {
 	if c.Identity != s.identity || c.Position < 0 || limit < 1 || limit > 128 {

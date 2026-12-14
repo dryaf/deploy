@@ -97,13 +97,13 @@ func testDeliveryProvidersCLI(t *testing.T, root string, policy func(bool, strin
 		if producerChange {
 			base := declared
 			if cycle == 2 {
-				base = strings.Replace(base, "      producers:\n        backup-worker: {routes: [alerts], max_messages: 1100, max_silence_seconds: 300, max_evidence_seconds: 172800, policy_health: true}\n", "", 1)
+				base = strings.Replace(base, "      producers:\n        backup-worker: {routes: [alerts], max_messages: 1100, max_silence_seconds: 300, max_evidence_seconds: 172800, policy_health: false, interactive_context: true, context_kinds: [incident]}\n", "", 1)
 			}
 			extra := ""
 			if cycle == 2 {
 				extra = "required: false, "
 			}
-			next = strings.Replace(base, "    notification_worker:\n", "    notification_worker:\n      producers:\n        backup-worker: {"+extra+"routes: [alerts], max_messages: 1100, max_silence_seconds: 300, max_evidence_seconds: 172800, policy_health: true}\n", 1)
+			next = strings.Replace(base, "    notification_worker:\n", "    notification_worker:\n      producers:\n        backup-worker: {"+extra+"routes: [alerts], max_messages: 1100, max_silence_seconds: 300, max_evidence_seconds: 172800, policy_health: false, interactive_context: true, context_kinds: [incident]}\n", 1)
 		}
 		if routesChange {
 			routeDeclaration := "      routes: {alerts: {primary: telegram}, audit: {primary: telegram}}\n"

@@ -23,74 +23,60 @@ func ValidateEnrolledRoutesChange(before, after Config) error {
 	return nil
 }
 func checkEnrolledPolicyCapacity(ctx context.Context, s *Store, after Config, version int) error {
-	if version == 31 || version == 32 || version == 33 || version == 34 || version == 35 {
-		if err := checkDisabledDeliveryCommandHead(s, ""); err != nil {
-			return err
-		}
-		if err := checkLimitsCapacity(ctx, s, after, true, true); err != nil {
-			return err
-		}
-		if version == 33 || version == 35 && protocol.Hash(s.config.Routes) != protocol.Hash(after.Routes) || version == 34 && producerPolicyNeedsSettledQueue(s.config, after) {
-			var pending int
-			if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE state NOT IN ('provider_accepted','expired','superseded','cancelled')").Scan(&pending); err != nil {
-				return err
-			}
-			if pending != 0 {
-				return fmt.Errorf("settle pending messages before changing producer access policy; command requests/results remain retained")
-			}
-		}
-		return nil
+	policy := DeliveryPolicy(version)
+	var err error
+	switch {
+	case policy.RequiresCommandHistory():
+		err = checkDisabledDeliveryCommandHead(s, "")
+	case version == 13:
+		err = checkVerificationCommandActivity(ctx, s, after)
+	case version == 12:
+		err = checkVerificationCommandState(ctx, s, after)
+	case version == 11:
+		err = checkInitialEnrolledCommandState(ctx, s, after)
+	case version == 5 && s.config.Interaction != nil:
+		err = requireEmptyCommandHistory(ctx, s)
 	}
-
-	if version == 21 || version == 24 || version == 23 || version == 25 {
-		if err := checkLimitsCapacity(ctx, s, after, true); err != nil {
-			return err
-		}
-		if version == 25 || version == 23 || version == 24 && producerPolicyNeedsSettledQueue(s.config, after) {
-			var pending int
-			if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE state NOT IN ('provider_accepted','expired','superseded','cancelled')").Scan(&pending); err != nil {
-				return err
-			}
-			if pending != 0 {
-				return fmt.Errorf("settle pending messages before changing production routes or producer access policy")
-			}
-		}
-		return nil
-	}
-	if version == 13 {
-		if err := checkVerificationCommandActivity(ctx, s, after); err != nil {
-			return err
-		}
-	}
-	if version == 12 {
-		if err := checkVerificationCommandState(ctx, s, after); err != nil {
-			return err
-		}
-	}
-	if version == 11 {
-		if err := checkInitialEnrolledCommandState(ctx, s, after); err != nil {
-			return err
-		}
-	}
-	if version == 5 && s.config.Interaction != nil {
-		if err := requireEmptyCommandHistory(ctx, s); err != nil {
-			return err
-		}
-	}
-	if err := checkEnrolledLimitsCapacity(ctx, s, after); err != nil {
+	if err != nil {
 		return err
 	}
-	if version == 3 || version == 5 || version == 4 && producerPolicyNeedsSettledQueue(s.config, after) {
-		var pending int
-		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE state NOT IN ('provider_accepted','expired','superseded','cancelled')").Scan(&pending); err != nil {
-			return err
-		}
-		if pending != 0 {
-			return fmt.Errorf("settle pending notification messages before changing shared routes or producer access policy")
-		}
+	if err = checkLimitsCapacity(ctx, s, after, policy); err != nil {
+		return err
 	}
-	return nil
+	if !needsSettledMessages(version, s.config, after) {
+		return nil
+	}
+	var pending int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM messages WHERE state NOT IN ('provider_accepted','expired','superseded','cancelled')").Scan(&pending); err != nil {
+		return err
+	}
+	if pending == 0 {
+		return nil
+	}
+	switch {
+	case policy.RequiresCommandHistory():
+		return fmt.Errorf("settle pending messages before changing producer access policy; command requests/results remain retained")
+	case policy.direct():
+		return fmt.Errorf("settle pending messages before changing production routes or producer access policy")
+	default:
+		return fmt.Errorf("settle pending notification messages before changing shared routes or producer access policy")
+	}
 }
+
+func needsSettledMessages(version int, before, after Config) bool {
+	switch DeliveryPolicy(version) {
+	case 3, 5, DeliveryProviders, DeliveryRoutes, CommandDeliveryRoutes:
+		return true
+	case CommandDeliveryProviders:
+		// Changing only the token preserves the destination of queued work.
+		return protocol.Hash(before.Routes) != protocol.Hash(after.Routes)
+	case 4, DeliveryProducerPolicy, CommandDeliveryProducerPolicy:
+		return producerPolicyNeedsSettledQueue(before, after)
+	default:
+		return false
+	}
+}
+
 func PreflightEnrolledRoutes(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
 	return preflightEnrolledPolicy(ctx, state, id, before, after, 3)
 }

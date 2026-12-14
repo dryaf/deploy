@@ -83,3 +83,41 @@ func TestBackupGuidedOfflineCommands(t *testing.T) {
 		t.Fatal("activation routing lost specialist or short form")
 	}
 }
+
+func TestBackupActivationWithMonitorUsesBackupPolicyScope(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "server.yaml")
+	body := strings.Replace(backupOnlyInventory, "  source: {host: example.com, user: app}", `
+    monitor_worker:
+      targets: [source]
+      notifications: {enabled: false}
+      probes:
+        website: {kind: http, url: "http://app.internal/healthz"}
+  source: {host: example.com, user: app}`, 1)
+	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := config.ReadInventory(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := DeclarationPlan(inv, "backup-worker", "manager", "activate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Artifacts = &ResolvedArtifacts{Helper: Artifact{File: "/fixture/deploy", SHA256: strings.Repeat("a", 64)}}
+	calls := 0
+	cli := CLI{Out: &bytes.Buffer{}, Controller: qualificationController(func(r ControlRequest) (ControlResult, error) {
+		calls++
+		hash, err := declarationFingerprint(r.Desired, r.DesiredScope)
+		if err != nil || hash != r.DesiredHash || r.DesiredHash != p.DesiredHash {
+			t.Fatal("activation request fails target policy validation", hash, r.DesiredHash, err)
+		}
+		if r.Desired.Monitor == nil || len(r.Desired.Monitor.Probes) != 0 {
+			t.Fatal("backup activation retained monitor-owned probes")
+		}
+		return ControlResult{Version: 1, Code: "ok", State: "active"}, nil
+	})}
+	if err := cli.activateBackup(context.Background(), Invocation{Server: "manager"}, inv, testFacts(), p); err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+}

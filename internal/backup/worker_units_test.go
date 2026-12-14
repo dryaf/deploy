@@ -73,6 +73,11 @@ func TestBackupWorkerUnitsUseRealGeneratorAndSeparateCredentials(t *testing.T) {
 			t.Fatalf("generator omitted validator profile %q: %s", required, output)
 		}
 	}
+	for _, mount := range []string{paths.containerConfigFile() + ":/config/runtime.json:ro", paths.State + ":/state:rw", paths.Keys + ":/keys:ro", paths.RelayState + ":/signal-state:rw"} {
+		if !strings.Contains(string(output), "-v "+mount+" ") {
+			t.Fatalf("generator did not preserve mount argv %q: %s", mount, output)
+		}
+	}
 	for name := range units {
 		if strings.HasSuffix(name, ".container") && !strings.Contains(string(output), "---"+strings.TrimSuffix(name, ".container")+".service---") {
 			t.Fatalf("generator omitted %s: %s", name, output)

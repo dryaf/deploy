@@ -1,0 +1,475 @@
+{
+  "version": 1,
+  "interpretation": "Supporting references, not a claim of complete coverage. Every synthetic or manual boundary remains explicit.",
+  "links": [
+    {
+      "families": [
+        "ENV-08"
+      ],
+      "files": [
+        "internal/backup/setup_recovery_test.go",
+        "internal/backup/worker_integration_test.go"
+      ],
+      "profile": "C+F",
+      "boundary": "SIGKILL recovery through real user systemd, with synthetic initial transaction state; not all fresh enrollment host mutations or power cuts."
+    },
+    {
+      "families": [
+        "PKG-06"
+      ],
+      "files": [
+        "internal/notification/install/managed_telegram_test.go",
+        "internal/workerctl/cli_backup_native_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "DEP-15",
+        "DEP-16"
+      ],
+      "files": [
+        "internal/deployment/deploy_vm_integration_test.go",
+        "scripts/vm-crash-driver.sh"
+      ],
+      "profile": "V",
+      "boundary": "Actual binary/image deployment power cuts and SQLite rewind through the application."
+    },
+    {
+      "families": [
+        "DEP-18",
+        "DEP-20"
+      ],
+      "files": [
+        "internal/deployment/deploy_image_integration_test.go"
+      ],
+      "profile": "C",
+      "boundary": "Actual private network DNS/PDF service, resource inspection, exact managed configuration and deployment rollback."
+    },
+    {
+      "families": [
+        "CAP-10"
+      ],
+      "files": [
+        "internal/backup/source/admin_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production source authorization with synthetic bindings; real public inventory classification also verifies exclusion of unmarked services."
+    },
+    {
+      "families": [
+        "TRN-06"
+      ],
+      "files": [
+        "scripts/e2e/lifecycle_ack_fault.py"
+      ],
+      "profile": "C+F",
+      "boundary": "Actual SSH source enrollment/rotation commits before a transport fixture loses the acknowledgement; public retry retains identity."
+    },
+    {
+      "families": [
+        "ARC-10",
+        "REC-11",
+        "RET-05"
+      ],
+      "files": [
+        "internal/backup/publication_vm_integration_test.go",
+        "scripts/vm-crash-driver.sh"
+      ],
+      "profile": "V+F",
+      "boundary": "Real power cuts at publication/takeover/prune durable checkpoints; archive and source admission inputs are synthetic."
+    },
+    {
+      "families": [
+        "ARC-12"
+      ],
+      "files": [
+        "internal/backup/archive_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Path-alias refusal only; actual independent writer contention through two mount paths still requires a separate variant."
+    },
+    {
+      "families": [
+        "RET-09"
+      ],
+      "files": [
+        "internal/backup/retention_test.go",
+        "internal/backup/storage_write_vm_integration_test.go"
+      ],
+      "profile": "V+F",
+      "boundary": "Pins and kernel ENOSPC during publication preserve exact historical restores; source inputs synthetic."
+    },
+    {
+      "families": [
+        "RET-11",
+        "REC-07"
+      ],
+      "files": [
+        "internal/backup/takeover_test.go",
+        "internal/backup/takeover_crash_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Actual retained archive epochs reject stale local writer state; separate disks require operator fencing."
+    },
+    {
+      "families": [
+        "RST-10"
+      ],
+      "files": [
+        "internal/backup/restore_test.go",
+        "scripts/e2e/restore-checker-probe.go"
+      ],
+      "profile": "F",
+      "boundary": "Checker contract and explicit incompatible-schema refusal; actual public restore-check executes the latter in an isolated image."
+    },
+    {
+      "families": [
+        "REC-09"
+      ],
+      "files": [
+        "internal/backup/archive_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Stale archive checkpoint refusal only; mixed independently copied archive records require separate variants."
+    },
+    {
+      "families": [
+        "REC-13"
+      ],
+      "files": [
+        "internal/notification/install/managed_recovery_integration_test.go",
+        "internal/notification/install/managed_recovery_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Real compiled helper and retained SQLite recovery with synthetic host/provider observations."
+    },
+    {
+      "families": [
+        "REC-14",
+        "ENR-12"
+      ],
+      "files": [
+        "internal/workerctl/shared_configuration_plan_test.go",
+        "internal/workerctl/mapping_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "SCH-03",
+        "SCH-07"
+      ],
+      "files": [
+        "internal/backup/schedule_vm_integration_test.go",
+        "internal/backup/calendar_integration_test.go",
+        "scripts/vm-schedule-driver.sh"
+      ],
+      "profile": "V+F",
+      "boundary": "Actual systemd calendar resolution and missed-run reboot catch-up; synthetic admission does not qualify a production target."
+    },
+    {
+      "families": [
+        "MON-13"
+      ],
+      "files": [
+        "internal/monitor/gateway_test.go",
+        "internal/monitor/backpressure_vm_integration_test.go"
+      ],
+      "profile": "V+F",
+      "boundary": "Lost-ack replay fixture plus actual production collector/outbox saturation and gateway drain on a VM."
+    },
+    {
+      "families": [
+        "NOT-07",
+        "NOT-08",
+        "SEC-11"
+      ],
+      "files": [
+        "scripts/e2e/gateway_boundaries.py"
+      ],
+      "profile": "C+T+F",
+      "boundary": "Actual gateway RPC using synthetic enrolled reports, source authority and provider endpoint."
+    },
+    {
+      "families": [
+        "NOT-09"
+      ],
+      "files": [
+        "internal/backup/notification_monitor_test.go",
+        "internal/backup/notifications_test.go",
+        "internal/monitor/offline_test.go",
+        "internal/monitor/backpressure_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "NOT-10"
+      ],
+      "files": [
+        "internal/notification/worker/receipt_compaction_test.go",
+        "internal/notification/worker/receipt_compaction_crash_test.go",
+        "internal/backup/notification_recovery_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "NOT-12",
+        "TEL-08"
+      ],
+      "files": [
+        "internal/backup/setup_telegram_rotation_test.go",
+        "internal/workerctl/cli_backup_native_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "NOT-14",
+        "ENR-10"
+      ],
+      "files": [
+        "internal/notification/install/delivery_pause_api_test.go",
+        "internal/notification/install/delivery_pause_signal_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "NOT-15"
+      ],
+      "files": [
+        "internal/notification/worker/delivery_routes_test.go",
+        "internal/notification/worker/delivery_command_providers_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "SIG-02",
+        "SIG-06",
+        "SIG-07",
+        "SIG-08"
+      ],
+      "files": [
+        "packaging/signal-native/adapter/recipient_relink_test.go"
+      ],
+      "profile": "N+F",
+      "boundary": "Pinned native adapter/SDK with synthetic link and discovery responses; actual recipient visibility remains manual."
+    },
+    {
+      "families": [
+        "SIG-04",
+        "SIG-05"
+      ],
+      "files": [
+        "packaging/signal-native/sdk-overlay/note_to_self_test.go",
+        "packaging/signal-native/adapter/recipient_relink_test.go"
+      ],
+      "profile": "N+F",
+      "boundary": "Real encrypted linked-device sync and ambiguous-send no-retry contract with controlled service fixtures; no phone-side evidence."
+    },
+    {
+      "families": [
+        "SIG-09"
+      ],
+      "files": [
+        "internal/notification/signalaccount/native_bootstrap_test.go",
+        "internal/notification/signalaccount/native_link_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Native account lifecycle and SIGKILL journaling use a synthetic child executable."
+    },
+    {
+      "families": [
+        "SIG-11",
+        "SIG-12",
+        "SIG-13",
+        "SIG-15",
+        "CMD-10"
+      ],
+      "files": [
+        "internal/notification/relay/native_executable_integration_test.go"
+      ],
+      "profile": "N+F",
+      "boundary": "Actual SDK/libsignal ELF under production relay/supervisor in an offline namespace; account/admission synthetic, no live receive or recipient delivery."
+    },
+    {
+      "families": [
+        "SIG-14"
+      ],
+      "files": [
+        "scripts/build-signal-native.py"
+      ],
+      "profile": "N+F",
+      "boundary": "Runs pinned upstream pkg/signal and internal/chat offline tests, including service/device repair; provider remains synthetic."
+    },
+    {
+      "families": [
+        "SIG-16",
+        "SIG-17"
+      ],
+      "files": [
+        "internal/notification/signalaccount/native_relink_test.go",
+        "internal/notification/signalaccount/maintenance_crash_test.go",
+        "packaging/signal-native/adapter/recipient_relink_test.go"
+      ],
+      "profile": "N+F",
+      "boundary": "Native lifecycle/adapter relink preservation with synthetic linking; real reviewed device replacement remains manual."
+    },
+    {
+      "families": [
+        "SIG-18"
+      ],
+      "files": [
+        "internal/notification/signalaccount/native_version_test.go",
+        "internal/notification/signalaccount/native_runtime_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "SEC-05"
+      ],
+      "files": [
+        "internal/notification/worker/ownership_readers_test.go",
+        "internal/notification/signalaccount/recovery_verification_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "SEC-09"
+      ],
+      "files": [
+        "internal/notification/worker/ownership_journal_test.go",
+        "internal/monitor/recovery_test.go",
+        "internal/notification/signalaccount/link_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "OPS-05"
+      ],
+      "files": [
+        "internal/notification/install/managed_next_recovery_test.go",
+        "internal/backup/notification_recovery_next_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "OPS-09",
+        "OPS-10"
+      ],
+      "files": [
+        "scripts/test-worker-e2e-harness.py",
+        "scripts/vm-harness-driver.sh"
+      ],
+      "profile": "V+C",
+      "boundary": "Concurrent real realms under a private VM kernel, actual cancellation at bootstrap/enrollment, owned cleanup and subsequent successful realm."
+    },
+    {
+      "families": [
+        "CMD-05"
+      ],
+      "files": [
+        "internal/notification/worker/commands_test.go",
+        "internal/notification/worker/command_intake_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "CMD-06"
+      ],
+      "files": [
+        "internal/notification/install/managed_command_recovery_effect_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "CMD-08"
+      ],
+      "files": [
+        "internal/notification/worker/managed_command_history_test.go",
+        "internal/notification/worker/receipt_compaction_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "LED-01",
+        "LED-04"
+      ],
+      "files": [
+        "internal/notification/install/managed_led_delivery_integration_test.go",
+        "internal/notification/led/integration_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Actual pinned LED daemon mock backend and real socket protocol; electrical output remains manual."
+    },
+    {
+      "families": [
+        "LED-03",
+        "LED-06"
+      ],
+      "files": [
+        "internal/notification/worker/led_runtime_test.go",
+        "internal/notification/led/endpoint_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Lease expiry, bounded runtime and pinned endpoint/path refusal; physical disconnect/output is manual."
+    },
+    {
+      "families": [
+        "LED-05"
+      ],
+      "files": [
+        "internal/notification/worker/led_recovery_runtime_test.go",
+        "internal/notification/worker/led_recovery_runtime_integration_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    },
+    {
+      "families": [
+        "LED-07"
+      ],
+      "files": [
+        "internal/notification/install/delivery_pause_led_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Retained LED permission and lifecycle with synthetic daemon observations; host/physical reboot remains manual."
+    },
+    {
+      "families": [
+        "LED-08"
+      ],
+      "files": [
+        "internal/workerctl/mapping_test.go",
+        "internal/workerctl/cli_backup_native_test.go"
+      ],
+      "profile": "F",
+      "boundary": "Production code with synthetic setup, manager, provider or clock inputs; inspect the listed test before making an E2E claim."
+    }
+  ]
+}

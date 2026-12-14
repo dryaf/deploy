@@ -164,8 +164,23 @@ func probeManagedBinary(ctx context.Context, d *safefs.Directory, name, hash str
 	return probeManagedCapability(ctx, d, name, hash, probe)
 }
 
-func probeManagedLEDMapping(ctx context.Context, d *safefs.Directory, name, hash string) error {
-	return probeManagedCapability(ctx, d, name, hash, "__managed-led-migration-probe")
+type managedCapabilityProbe func(context.Context, *safefs.Directory, string, string) error
+
+func capabilityProbe(capability string, override managedCapabilityProbe) managedCapabilityProbe {
+	if override != nil {
+		return override
+	}
+	return func(ctx context.Context, d *safefs.Directory, name, hash string) error {
+		return probeManagedCapability(ctx, d, name, hash, capability)
+	}
+}
+
+// The helper can belong to a different release or use the original unversioned path.
+func (probe managedCapabilityProbe) checkPair(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
+	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
+		return err
+	}
+	return probe(ctx, d, managedHelperName(m), m.HelperHash)
 }
 
 func probeManagedCapability(ctx context.Context, d *safefs.Directory, name, hash, probe string) error {

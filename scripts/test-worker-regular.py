@@ -10,15 +10,14 @@ import os
 from pathlib import Path
 import subprocess
 
+from test_progress import run_go
+
 PACKAGE = 'github.com/dryaf/deploy/internal/workerctl'
 
 
 def execute(command, path, environment):
     print(json.dumps({'command': command, 'log': str(path)}), flush=True)
-    with path.open('w') as log:
-        result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
-    if result.returncode:
-        raise SystemExit(result.returncode)
+    run_go(command, path, env=environment)
 
 
 def coordinator(evidence, environment):

@@ -12,7 +12,9 @@ servers:
           max_messages: 1000
           max_silence_seconds: 180
           max_evidence_seconds: 100000
-          policy_health: true
+          policy_health: false
+          interactive_context: true
+          context_kinds: [incident]
     backup_worker:
       sources: [vps-main]
       schedule: daily

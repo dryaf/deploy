@@ -72,18 +72,25 @@ func TestWebOverviewRequestsOnlyReadCachedEvidence(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- Serve(ctx, "127.0.0.1:0", 5*time.Second, func(context.Context) (Snapshot, error) {
-			calls.Add(1)
-			close(ready)
+			if calls.Add(1) == 1 {
+				close(ready)
+			}
 			return Snapshot{Name: "pi", CollectedAt: time.Now().UTC()}, nil
 		}, addressWriter{address})
 	}()
 	var url string
 	select {
 	case url = <-address:
+	case err := <-done:
+		t.Fatalf("listener failed: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("listener not ready")
 	}
-	<-ready
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial collection did not finish")
+	}
 	client := &http.Client{Timeout: time.Second}
 	for i := 0; i < 20; i++ {
 		response, err := client.Get(url + "/api/overview")
@@ -126,7 +133,14 @@ func TestWebOverviewRefusesPublicListenersAndPrivateErrors(t *testing.T) {
 	go func() {
 		done <- Serve(ctx, "127.0.0.1:0", 5*time.Second, func(context.Context) (Snapshot, error) { return Snapshot{}, fmt.Errorf("private-token /home/secret") }, addressWriter{address})
 	}()
-	url := <-address
+	var url string
+	select {
+	case url = <-address:
+	case err := <-done:
+		t.Fatalf("listener failed: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("listener not ready")
+	}
 	client := &http.Client{Timeout: time.Second}
 	response, err := client.Get(url + "/api/overview")
 	if err != nil {
@@ -138,7 +152,12 @@ func TestWebOverviewRefusesPublicListenersAndPrivateErrors(t *testing.T) {
 		t.Fatal("leaked collector error", string(raw), err)
 	}
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not stop")
 	}
 }

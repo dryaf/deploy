@@ -72,3 +72,11 @@ func TestDeclarativeRemovalRetainsIdentityAcrossLostReplies(t *testing.T) {
 		t.Fatal("revoked shared source before retirement", calls)
 	}
 }
+
+func installedRemovalTargets(c WorkerInstallation) []SetupSourceTarget {
+	var targets []SetupSourceTarget
+	for _, src := range c.Sources {
+		targets = append(targets, SetupSourceTarget{Alias: src.Alias, Host: src.Host, User: src.User, Port: src.Port})
+	}
+	return targets
+}

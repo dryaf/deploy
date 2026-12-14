@@ -98,6 +98,12 @@ the service. Shared notification relay installation/handoff remains unfinished.
 
 Check status/logs for completion. Repeating setup with the same inputs resumes an
 interrupted installation or verifies owned files without creating another identity.
+For a standalone version-3 worker, an endpoint-only update that failed during
+read-only inspection can be abandoned by restoring the exact previous declaration
+and reapplying it. This requires unchanged installed file pins and no staged
+resource mutations. It does not permit retargeting an enrolled source to a new
+identity. Shared notification updates and updates that have begun installation
+still require the retained operation's exact resume inputs.
 Dry-run performs local validation without contacting hosts, creating keys, or
 sending messages. Command options precede the final worker/server name.
 
@@ -113,8 +119,12 @@ deploy backup-worker verify --backup "$BACKUP_ID" --full home-backup
 deploy backup-worker restore-check --source vps-main --instance foodlog-prod \
   --backup "$BACKUP_ID" home-backup
 deploy backup-worker notify-test --channel signal home-backup
-deploy backup-worker resume home-backup
+deploy backup-worker resume --config /home/backup/.config/deploy/backup-worker/runtime.json home-backup
 ```
+
+Use the installed runtime path for that worker (including any custom path).
+The explicit `--config` selects maintenance resume and its catch-up pass;
+bare `resume home-backup` resumes a declarative setup operation.
 
 `restore-check` requires a configured `restore_checks` entry. It runs an image
 pinned by digest with an argv array, no network, a private writable database copy,
@@ -201,16 +211,58 @@ deploy backup-worker recover --local --archive /mnt/backup/deploy --apply \
   --state-dir /home/backup/.local/state/deploy/backup-worker/state
 ```
 
+Recovery reads and verifies every snapshot. Remote scans and reconstruction
+default to 24 hours. Adjust the SSH execution budget for larger archives with
+`deploy backup-worker recover --scan --timeout 36h WORKER`. Version-3 remote
+recovery uses the declared storage path, or `archive` under the worker's data
+directory. Use `--archive` to select a different copy. Local recovery requires
+an explicit archive path and runs without this deadline.
+
+On a fresh replacement host, create the state directory's parent first. Use
+`--artifacts` to select the local directory of static Linux helpers created by
+`make backup-artifacts`. The operator selects the matching architecture and
+streams the helper to a temporary directory on the target. The target checks
+the digest and removes the helper when the command exits. This leaves the
+managed installation directory available for takeover.
+
+```sh
+deploy backup-worker recover --artifacts dist/backup-worker --scan REPLACEMENT
+deploy backup-worker recover --artifacts dist/backup-worker --apply \
+  --state-dir /home/backup/.local/state/deploy/backup-worker/state REPLACEMENT
+```
+
+Without `--artifacts`, remote recovery uses the installed worker helper.
+Keep the managed helper path empty on a fresh host until setup claims it.
+
+Unresolved uploads, missing locks, missing snapshots with full-integrity,
+application or manual pins, and incomplete deletion evidence block takeover.
+Preserve the affected files and investigate before rebuilding the
+catalog in a new directory. A valid interrupted deletion can resume after
+takeover. If the checkpoint, snapshot catalog, or verification history changes
+after reconstruction, investigate the discrepancy before retrying.
+
 Recovery `--apply` requires a new state directory on writable storage, separate
-from the archive. It reconstructs historical catalog/control evidence in read
-mode; it does not grant freshness or permission to delete. Exact reads require
+from the archive; create its parent directory first. It reconstructs historical catalog/control evidence in read
+mode. Recovery stores the receipts, verification summaries and a compact manifest
+in one transaction. New catalogs also record a digest of every verification file,
+including earlier results and application restore checks. Takeover checks the
+manifest and the individual records against a fresh scan. Older catalogs can
+only verify the summaries they retained. The takeover journal stores the digests of the previous
+and replacement controls. A retry reconstructs and checks both. Earlier catalogs
+and takeover journals containing full records remain readable.
+Reconstruction grants no freshness or permission to delete. Exact reads require
 neither this catalog nor a working source. A copied archive on another filesystem
 is readable, but writer use requires explicit takeover.
 
 For a replacement worker, first disable/fence the old writer and revoke obsolete
 source authorizations. Reconstruct state at the path above, preserve the archive
-control/pin checkpoint, then use `setup --recover --fenced` with the new host's
-policy and matching image/artifacts. The takeover drains archive leases and
+control/pin checkpoint. With version-3 YAML and notifications disabled, use
+`deploy backup-worker apply --recover --fenced REPLACEMENT` with the new host's
+declaration and matching artifact catalog. Both flags are mandatory, including
+on interrupted retries (`apply` or `resume`). After completion, ordinary
+`apply` with the same declaration preserves the schedule. Reporting-enabled recovery requires its separate
+handoff. Version-2 policies retain `setup --recover --fenced` with explicit
+image/artifact arguments. The takeover drains archive leases and
 advances the writer epoch. Repeat interrupted setup with identical arguments.
 Missing control, conflicting identities, or foreign incoming files require
 investigation; preserve them instead of guessing ownership. An old writer must
@@ -261,8 +313,22 @@ large/slow deployments may require an explicit pause to complete drills.
   Runtime state schema changes are refused rather than silently downgraded.
 - `rotate-key --source ALIAS WORKER` journals a replacement private key on the
   worker, rotates only its owned source entry, tests actual SSH restrictions, and
-  resumes the prior backup timer. Retry the same command after interruption.
-- `uninstall WORKER` stops owned services, revokes owned entries on every configured
+  resumes the prior backup timer. Finish pending setup or recovery first.
+  The operator and worker helper must both support the endpoint check. Before
+  suspending backups, the worker confirms the backup timer's enablement state
+  and compares the selected source's host, user and SSH port with its installed
+  configuration. If timer inspection fails, restore access to the user systemd
+  manager before retrying. Retry an interrupted rotation with
+  the same command and the original source endpoint. If an unexpected `.next`
+  file exists, preserve it and check the lifecycle journal before proceeding.
+  Successful rotation on an active declared worker preserves the original
+  qualification date and records the new source key after its restrictions pass.
+  If an older helper left the previous key in the qualification record, repeat
+  activation. The worker can reconcile one completed rotation when the latest
+  journal matches the installation and all other qualification inputs agree.
+- `uninstall WORKER` checks all source administrator hosts, users and SSH ports
+  before stopping owned services. Update both the operator and worker helper
+  to support this check. It revokes owned entries on every configured
   source, and removes unchanged owned configuration/units. Archives, state,
   revoked key material, and the archive-reading helper are retained. It never
   removes an administrator key or a helper still used by another worker.

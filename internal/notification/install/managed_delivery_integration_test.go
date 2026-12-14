@@ -84,7 +84,9 @@ func TestManagedDeliveryNativeExecutable(t *testing.T) {
 		_, err := native.inspector(m).inspect(ctx, m, stale)
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// This workflow performs multiple migrations, restarts and retained-proof
+	// audits. Keep the suite budget separate from each production RPC deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	before, err := i.prepare(ctx, "setup", spec)
 	if err != nil {

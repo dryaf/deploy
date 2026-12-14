@@ -27,19 +27,19 @@ func TestCommandProvidersRetainQueuedDeliveryOnlyForSameDestination(t *testing.T
 	changed := c
 	changed.Routes = maps.Clone(c.Routes)
 	changed.Routes["audit"] = c.Routes[c.Producers[0].Routes[0]]
-	if err = PreflightCommandDeliveryProviders(ctx, path, id, c, changed, head); err == nil {
+	if err = CommandDeliveryProviders.Preflight(ctx, path, id, c, changed, head); err == nil {
 		t.Fatal("changed destination accepted unsettled messages")
 	}
 	op, err := safefs.NewID("n")
 	must(t, err)
-	if _, err = MigrateCommandDeliveryProviders(ctx, path, id, c, changed, op, head); err == nil {
+	if _, err = CommandDeliveryProviders.Migrate(ctx, path, id, c, changed, op, head); err == nil {
 		t.Fatal("changed destination migrated pending messages")
 	}
 	if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {
 		t.Fatal("failed review retained intent", err)
 	}
-	must(t, PreflightCommandDeliveryProviders(ctx, path, id, c, c, head))
-	r, err := MigrateCommandDeliveryProviders(ctx, path, id, c, c, op, head)
+	must(t, CommandDeliveryProviders.Preflight(ctx, path, id, c, c, head))
+	r, err := CommandDeliveryProviders.Migrate(ctx, path, id, c, c, op, head)
 	must(t, err)
 	if r.Version != 35 || protocol.Hash(r.Before) != protocol.Hash(r.After) {
 		t.Fatal("same destination lacked typed receipt")

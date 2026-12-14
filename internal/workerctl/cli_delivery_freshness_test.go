@@ -129,7 +129,7 @@ func testDeliveryDerivedFreshnessCLI(t *testing.T, root string, policy func(bool
 	runtime, err := input.Resolve()
 	testutil.Must(t, err)
 	producer := runtime.Worker.Producers[0]
-	fields := fmt.Sprintf("      producers:\n        backup-worker: {required: %t, routes: [alerts], max_messages: %d, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: %t, interactive_context: %t}\n", producer.Required, producer.MaxMessages, producer.MaxSilenceSeconds, producer.MaxEvidenceSeconds, producer.PolicyHealth, producer.InteractiveContext)
+	fields := fmt.Sprintf("      producers:\n        backup-worker: {required: %t, routes: [alerts], max_messages: %d, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: %t, interactive_context: %t, context_kinds: [incident]}\n", producer.Required, producer.MaxMessages, producer.MaxSilenceSeconds, producer.MaxEvidenceSeconds, producer.PolicyHealth, producer.InteractiveContext)
 	write("server.yaml", strings.Replace(string(read(t, "server.yaml")), "    notification_worker:\n", "    notification_worker:\n"+fields, 1))
 	run(t, "notification-worker", "apply", true)
 	write("server.yaml", strings.Replace(string(read(t, "server.yaml")), "freshness: 96h", "freshness: 120h", 1))

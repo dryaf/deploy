@@ -143,6 +143,10 @@ func TestBackupSourceRotationRejectsStaleAuthority(t *testing.T) {
 	next, _ := ssh.NewPublicKey(public)
 	request.Operation = "rotate"
 	request.SourceID = enrolled.SourceID
+	request.Previous = enrolled.Fingerprint
+	if _, err = enrollSourceWorker(home, request); err == nil {
+		t.Fatal("rotation accepted the existing key")
+	}
 	request.PublicKey = string(ssh.MarshalAuthorizedKey(next))
 	request.Previous = "wrong"
 	if _, err = enrollSourceWorker(home, request); err == nil {

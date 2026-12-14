@@ -36,14 +36,15 @@ command does not install or enable a web service automatically.
 
 ## What the page shows
 
-- Each worker's retained setup/admission state, observed service state, evidence
+- Each worker's setup and activation state, observed service state, evidence
   time, pending delivery count when available, and its terminal status command.
 - Pi/application-server uptime, CPU, memory and root-filesystem usage from stored
   monitoring observations, with a bounded CPU history graph.
 - Probe and threshold subjects needing attention, including unknown/stale
   evidence. Monitoring must already be configured to observe a server or probe.
-- Each enrolled database's last successful capture and configured freshness
-  horizon. Selecting a source does not enroll every database on that host.
+- Each database's last successful capture and whether it is overdue. The
+  backup card distinguishes failed attempts from unfinished runs. Selecting a
+  source does not enroll every database on that host.
 - Notification gateway health and provider receipts, including ambiguous outcomes.
   Receipt inspection never lists or acknowledges a producer's consumer cursor.
 

@@ -4,7 +4,11 @@ BINARY_NAME=deploy
 INSTALL_DIR=$(HOME)/bin
 WORKER_BUNDLE_DIR?=dist/workers
 FIRST_RELEASE_EVIDENCE?=dist/first-release-software-evidence
-RACE_TEST_TIMEOUT?=90m
+RACE_TEST_TIMEOUT?=180m
+E2E_BROWSER?=chromium
+E2E_RELEASE_KIT?=
+E2E_EVIDENCE_DIR?=dist/e2e
+DEPLOY_NATIVE_EVIDENCE?=$(E2E_EVIDENCE_DIR)/catalog-native-integration
 
 .PHONY: all build install clean
 
@@ -36,14 +40,19 @@ test-signal-native:
 
 # Default implementation loop: regular tests and static checks, without -race.
 test:
-	go test -timeout=60m ./...
+	python3 scripts/test_progress.py go "$(E2E_EVIDENCE_DIR)/regular.jsonl" -timeout=60m ./...
 	go vet ./...
+
+# Partial local feedback only. Release checks retain the entire CLI matrix.
+.PHONY: test-worker-fast
+test-worker-fast:
+	python3 scripts/test_progress.py go "$(E2E_EVIDENCE_DIR)/worker-fast.jsonl" -timeout=3m -skip '^TestWorkerCLI' ./internal/workerctl
 
 # Opt-in qualification after implementation; intentionally slower than test.
 test-all: test
 	# SQLite proof audits and crash/resume fixtures need more time under -race.
 	# Match the bounded suite timeout in test-notification-worker-isolated.sh.
-	go test -race -timeout=$(RACE_TEST_TIMEOUT) ./...
+	python3 scripts/test_progress.py go "$(E2E_EVIDENCE_DIR)/race.jsonl" -race -timeout=$(RACE_TEST_TIMEOUT) ./...
 
 .PHONY: worker-reference
 worker-reference:
@@ -73,16 +82,44 @@ test-image-deploy-integration:
 
 # Creates a separate rootless Podman store and a disposable systemd container.
 test-image-deploy-isolated:
-	./scripts/test-image-deploy-isolated.sh
+	python3 scripts/test_progress.py time "$@" ./scripts/test-image-deploy-isolated.sh
 
-.PHONY: test-deploy-vm-crash release-check
+.PHONY: test-deploy-vm-crash test-deploy-vm-schedule test-deploy-vm-storage test-deploy-vm-clock release-check
 
 test-deploy-vm-crash:
-	./scripts/test-deploy-vm-crash.sh
+	python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh
 
-# General application publishing gate; worker core candidates use their separate
-# software and operator-live contract below.
-release-check: test-all test-image-deploy-isolated test-backup-worker-isolated test-notification-worker-isolated test-deploy-vm-crash
+test-deploy-vm-schedule:
+	DEPLOY_TEST_VM_SCHEDULE=1 python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh
+
+test-deploy-vm-storage:
+	DEPLOY_TEST_VM_STORAGE=1 DEPLOY_TEST_VM_SCHEDULE=1 python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh
+
+test-deploy-vm-clock:
+	DEPLOY_TEST_VM_CLOCK=1 DEPLOY_TEST_VM_SCHEDULE=1 python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh
+
+.PHONY: test-monitor-backpressure-vm
+test-monitor-backpressure-vm:
+	DEPLOY_TEST_VM_MONITOR_PRESSURE=1 DEPLOY_TEST_VM_SCHEDULE=1 python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh
+
+# Both application gates run every untagged package under -race. Only the
+# additional tagged fixtures are needed from the notification script here.
+RELEASE_INTEGRATIONS := test-image-deploy-isolated test-backup-worker-isolated \
+	test-notification-fixtures test-deploy-vm-crash test-deploy-vm-schedule \
+	test-deploy-vm-storage test-deploy-vm-clock test-monitor-backpressure-vm \
+	test-signal-native-e2e test-worker-e2e-release \
+	$(if $(E2E_RELEASE_KIT),test-worker-e2e-harness-vm,test-worker-e2e-harness)
+
+release-check: test-e2e-catalog test-all $(RELEASE_INTEGRATIONS)
+
+# When qualifying both scopes, audit the full race run for the core profiles
+# in this same invocation. Never infer a pass from previously saved evidence.
+.PHONY: release-check-all
+release-check-all: test-e2e-catalog first-release-regular first-release-full-race first-release-recovery $(RELEASE_INTEGRATIONS)
+
+.PHONY: test-e2e-catalog
+test-e2e-catalog:
+	python3 scripts/check-e2e-catalog.py --require-mapped --output "$(E2E_EVIDENCE_DIR)/catalog-index.json"
 
 .PHONY: backup-artifacts backup-images test-backup-worker
 backup-artifacts:
@@ -94,11 +131,70 @@ test-backup-worker:
 
 .PHONY: test-backup-worker-isolated
 test-backup-worker-isolated:
-	DEPLOY_TEST_BACKUP_WORKER=1 ./scripts/test-image-deploy-isolated.sh
+	DEPLOY_TEST_BACKUP_WORKER=1 python3 scripts/test_progress.py time "$@" ./scripts/test-image-deploy-isolated.sh
 
-.PHONY: test-notification-worker-isolated
+.PHONY: test-worker-e2e test-worker-e2e-browser test-worker-e2e-reporting test-worker-e2e-release test-worker-web-e2e test-worker-native-e2e test-signal-native-e2e worker-e2e-demo
+# Three disposable servers: release, SSH, SQLite, failure recovery and lifecycle.
+test-worker-e2e:
+	python3 scripts/test-worker-e2e.py
+
+test-worker-e2e-browser:
+	python3 scripts/test-worker-e2e.py --browser "$(E2E_BROWSER)"
+
+test-worker-e2e-reporting:
+	python3 scripts/test-worker-e2e.py --profile reporting --browser "$(E2E_BROWSER)"
+
+.PHONY: test-worker-e2e-commands test-worker-e2e-instances
+test-worker-e2e-commands:
+	python3 scripts/test-worker-e2e.py --profile commands
+
+test-worker-e2e-instances:
+	python3 scripts/test-worker-e2e.py --profile instances
+
+# Opt-in: default duration is 48 hours. Short duration overrides validate only
+# the driver and are explicitly labeled as such in the evidence.
+.PHONY: test-worker-e2e-soak
+E2E_SOAK_SECONDS ?= 172800
+test-worker-e2e-soak:
+	python3 scripts/test-worker-e2e.py --profile soak --browser "$(E2E_BROWSER)" --soak-seconds "$(E2E_SOAK_SECONDS)"
+
+.PHONY: test-worker-e2e-capacity
+E2E_DATASET_MIB ?= 1024
+E2E_CAPTURE_BUDGET_SECONDS ?= 300
+E2E_RESTORE_BUDGET_SECONDS ?= 600
+test-worker-e2e-capacity:
+	python3 scripts/test-worker-e2e.py --profile capacity --dataset-mib "$(E2E_DATASET_MIB)" --capture-budget-seconds "$(E2E_CAPTURE_BUDGET_SECONDS)" --restore-budget-seconds "$(E2E_RESTORE_BUDGET_SECONDS)"
+
+test-worker-e2e-release:
+	python3 scripts/test-worker-release.py --browser "$(E2E_BROWSER)" $(if $(E2E_RELEASE_KIT),--exact-kit "$(E2E_RELEASE_KIT)")
+
+test-worker-web-e2e:
+	python3 scripts/test-worker-web-e2e.py --browser "$(E2E_BROWSER)"
+
+# Actual native helpers with offline fixture peers; skipped cases fail the gate.
+test-worker-native-e2e:
+	python3 scripts/test-worker-native.py "$(DEPLOY_NATIVE_EVIDENCE)"
+
+# Separate SDK/FFI build plus actual descriptor-executed native contract tests.
+# Uses synthetic state only; never links an account or sends to a live provider.
+test-signal-native-e2e: export GOPROXY = off
+test-signal-native-e2e: export GOSUMDB = off
+test-signal-native-e2e: export GONOPROXY = none
+test-signal-native-e2e: export GOVCS = *:off
+test-signal-native-e2e: export GOTOOLCHAIN = local
+test-signal-native-e2e:
+	python3 scripts/test_progress.py time "$@" python3 scripts/build-signal-native.py --offline --test --race --output-dir "$(E2E_EVIDENCE_DIR)/catalog-native"
+	DEPLOY_SIGNAL_NATIVE_FIXTURE="$(abspath $(E2E_EVIDENCE_DIR))/catalog-native/linux-$$(go env GOARCH)/deploy-signal-native" python3 scripts/test_progress.py go "$(E2E_EVIDENCE_DIR)/signal-contract.jsonl" -tags=signalnativeintegration -race -count=1 -timeout=5m -run '^TestNativeLibsignalExecutableContract$$' ./internal/notification/signalaccount
+
+worker-e2e-demo:
+	python3 scripts/test-worker-e2e.py --keep
+
+.PHONY: test-notification-worker-isolated test-notification-fixtures
+test-notification-fixtures:
+	DEPLOY_NATIVE_EVIDENCE="$(DEPLOY_NATIVE_EVIDENCE)" ./scripts/test-notification-worker-isolated.sh --fixtures-only
+
 test-notification-worker-isolated:
-	./scripts/test-notification-worker-isolated.sh
+	DEPLOY_NATIVE_EVIDENCE="$(DEPLOY_NATIVE_EVIDENCE)" ./scripts/test-notification-worker-isolated.sh
 
 .PHONY: test-signal-cli-offline
 test-signal-cli-offline:
@@ -112,13 +208,28 @@ worker-bundle:
 .PHONY: first-release-software-check first-release-bundle first-release-image-kit
 # Worker core software only. Live provider/host/hardware observations are a
 # separate operator gate; application publishing still requires release-check.
-first-release-software-check: docs-check backup-artifacts
+.PHONY: first-release-regular first-release-core-race first-release-full-race first-release-recovery
+first-release-software-check: first-release-regular first-release-core-race first-release-recovery
+
+first-release-regular: docs-check backup-artifacts
 	mkdir -p "$(FIRST_RELEASE_EVIDENCE)"
 	python3 scripts/test-worker-regular.py "$(FIRST_RELEASE_EVIDENCE)"
 	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/regular.jsonl"
 	go vet ./...
+
+first-release-core-race:
 	python3 scripts/test-first-release-race.py "$(FIRST_RELEASE_EVIDENCE)"
-	go test -race -json -tags=notificationintegration -count=1 -timeout=15m -run '^Test(ManagedRecoveryNativeExecutable|ManagedRecoveredTelegramDeliveryNative|BackupRecoveryActivationNativeHelper)$$' ./internal/backup ./internal/notification/install > "$(FIRST_RELEASE_EVIDENCE)/recovery-native.jsonl"
+
+first-release-full-race: export GOMAXPROCS ?= 4
+first-release-full-race:
+	python3 scripts/test_progress.py go "$(FIRST_RELEASE_EVIDENCE)/race.jsonl" -race -count=1 -timeout=$(RACE_TEST_TIMEOUT) ./...
+	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/race.jsonl" --profile race
+	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/race.jsonl" --profile installer
+	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/race.jsonl" --profile runtime
+
+# Keep the separate 15-minute recovery budget even with the full native suite.
+first-release-recovery:
+	python3 scripts/test_progress.py go "$(FIRST_RELEASE_EVIDENCE)/recovery-native.jsonl" -race -tags=notificationintegration -count=1 -timeout=15m -run '^Test(ManagedRecoveryNativeExecutable|ManagedRecoveredTelegramDeliveryNative|BackupRecoveryActivationNativeHelper)$$' ./internal/backup ./internal/notification/install
 	python3 scripts/check-first-release-results.py "$(FIRST_RELEASE_EVIDENCE)/recovery-native.jsonl" --profile recovery
 	python3 scripts/test-worker-image-kit.py
 	python3 scripts/test-first-release-results.py
@@ -133,3 +244,14 @@ first-release-bundle:
 first-release-image-kit: first-release-bundle
 	python3 scripts/package-worker-images.py "$(WORKER_BUNDLE_DIR)"
 	python3 scripts/package-worker-images.py "$(WORKER_BUNDLE_DIR)" --verify-only
+
+.PHONY: test-worker-e2e-harness test-worker-e2e-harness-vm
+# These gates own nested systemd realms; keep the release prerequisites serial.
+.NOTPARALLEL: release-check release-check-all first-release-software-check
+test-worker-e2e-harness:
+	python3 scripts/test_progress.py time "$@" python3 scripts/test-worker-e2e-harness.py
+
+# The VM uses its own kernel and does not change host inotify/cgroup limits.
+test-worker-e2e-harness-vm: export DEPLOY_E2E_VM_KIT ?= $(E2E_RELEASE_KIT)
+test-worker-e2e-harness-vm:
+	DEPLOY_TEST_VM_HARNESS=1 DEPLOY_TEST_VM_SCHEDULE=1 python3 scripts/test_progress.py time "$@" ./scripts/test-deploy-vm-crash.sh

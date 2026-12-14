@@ -1,7 +1,6 @@
 package install
 
 import (
-	"context"
 	"fmt"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
@@ -55,7 +54,4 @@ func ValidateManagedEnrolledProviders(m ManagedManifest, before, after Runtime) 
 	b.Telegram, a.Telegram = nil, nil
 	b.Worker.Interaction, a.Worker.Interaction = nil, nil
 	return ValidateBootstrapProvidersChange(b, a)
-}
-func MigrateEnrolledProviders(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-providers")
 }

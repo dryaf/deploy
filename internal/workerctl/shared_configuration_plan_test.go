@@ -25,7 +25,7 @@ func sharedPlanFixture(t *testing.T) config.DesiredWorkers {
 	p.TokenFile, p.ChatIDFile = "/private/old-token", "/private/old-chat"
 	d.Notification.Providers["telegram"] = p
 	d.Notification.Routes["audit"] = config.NotificationRoute{Primary: "telegram"}
-	d.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts", "audit"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, PolicyHealth: true}}
+	d.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts", "audit"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 	return d
 }
 func cloneSharedPlanPolicy(t *testing.T, d config.DesiredWorkers) config.DesiredWorkers {

@@ -9,16 +9,7 @@ import (
 // A helper upgrade is explicit: ordinary executable updates and rollbacks keep
 // the retained helper. The new helper must understand its own durable intent.
 func (i managedInstaller) probeHelperUpgrade(ctx context.Context, d *safefs.Directory, m ManagedManifest, c Runtime) error {
-	probe := i.helperProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-helper-upgrade-probe")
-		}
-	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	if err := probe(ctx, d, managedHelperName(m), m.HelperHash); err != nil {
+	if err := capabilityProbe("__managed-helper-upgrade-probe", i.helperProbe).checkPair(ctx, d, m); err != nil {
 		return err
 	}
 	if c.Telegram != nil {

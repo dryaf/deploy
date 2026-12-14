@@ -3,6 +3,7 @@ package workerctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -74,7 +75,7 @@ func operateMonitorInstallation(ctx context.Context, r ControlRequest, paths Res
 	out := ControlResult{Version: 1, Code: "ok"}
 	d, err := safefs.Open(paths.Control)
 	if err != nil {
-		if os.IsNotExist(err) && (r.Action == "status" || r.Action == "plan") {
+		if errors.Is(err, os.ErrNotExist) && (r.Action == "status" || r.Action == "plan") {
 			out.State = "not_installed"
 			out.Next = "run deploy monitor-worker apply " + r.Server + " to prepare monitoring"
 			return out, nil

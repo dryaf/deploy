@@ -44,10 +44,40 @@ type archiveCheckpoint struct {
 	SHA256  string         `json:"sha256"`
 }
 
+// The archive wraps the SQLite payload with a digest. Check the entire
+// record before advancing either the local revision or the writer epoch.
+// Otherwise even an unpin would first retry an unwritable checkpoint.
+func checkControlSize(control ArchiveControl) error {
+	raw, err := json.Marshal(archiveCheckpoint{Control: control, SHA256: fmt.Sprintf("%064x", 0)})
+	if err != nil {
+		return err
+	}
+	if len(raw) > safefs.MaxRecordBytes {
+		return fmt.Errorf("archive control checkpoint exceeds the managed JSON bound")
+	}
+	return nil
+}
+
+func (s *backupState) putControl(control ArchiveControl) error {
+	if err := checkControlSize(control); err != nil {
+		return err
+	}
+	return s.put("control", control)
+}
+
 type backupArchive struct {
 	dir         *safefs.Directory
 	identity    ArchiveIdentity
 	maintenance *safefs.Lock
+	// Instance-local observer for deterministic interruption tests. Normal
+	// archive opens never install one; no environment or CLI enables it.
+	observeBoundary func(string)
+}
+
+func (a *backupArchive) boundary(name string) {
+	if a.observeBoundary != nil {
+		a.observeBoundary(name)
+	}
 }
 
 func enrollBackupArchive(directory, archiveID, writerID string) (*backupArchive, error) {
@@ -127,7 +157,7 @@ func openBackupArchive(directory string) (*backupArchive, error) {
 		return nil, err
 	}
 	good = true
-	return &backupArchive{dir, identity, maintenance}, nil
+	return &backupArchive{dir: dir, identity: identity, maintenance: maintenance}, nil
 }
 
 func (a *backupArchive) Close() error {
@@ -155,7 +185,7 @@ func (a *backupArchive) checkWriter(control ArchiveControl) error {
 	return nil
 }
 
-func (a *backupArchive) checkpoint() (ArchiveControl, error) {
+func (a *backupArchive) readCheckpoint() (ArchiveControl, error) {
 	var record archiveCheckpoint
 	if err := a.dir.ReadJSON("control/recovery.json", &record); err != nil {
 		return record.Control, err
@@ -167,10 +197,18 @@ func (a *backupArchive) checkpoint() (ArchiveControl, error) {
 	if record.Control.Schema != 1 || record.Control.Revision == 0 || !safefs.DigestPattern.MatchString(record.Control.ConfigHash) || record.Control.Instances == nil || record.Control.RetiredSources == nil || record.Control.Pins == nil {
 		return record.Control, fmt.Errorf("unsupported or incomplete archive control schema")
 	}
-	if record.Control.ArchiveID != a.identity.ID || record.Control.Epoch != a.identity.Epoch || record.Control.WriterID != a.identity.WriterID {
-		return record.Control, fmt.Errorf("archive recovery checkpoint identity mismatch")
-	}
 	return record.Control, nil
+}
+
+func (a *backupArchive) checkpoint() (ArchiveControl, error) {
+	control, err := a.readCheckpoint()
+	if err != nil {
+		return control, err
+	}
+	if control.ArchiveID != a.identity.ID || control.Epoch != a.identity.Epoch || control.WriterID != a.identity.WriterID {
+		return control, fmt.Errorf("archive recovery checkpoint identity mismatch")
+	}
+	return control, nil
 }
 
 func (a *backupArchive) commitControlLocked(s *backupState) error {
@@ -236,7 +274,7 @@ func (a *backupArchive) updateControl(s *backupState, change func(*ArchiveContro
 		return err
 	}
 	control.Revision++
-	if err = s.put("control", control); err != nil {
+	if err = s.putControl(control); err != nil {
 		return err
 	}
 	return a.commitControlLocked(s)
@@ -344,6 +382,7 @@ func (a *backupArchive) receive(s *backupState, attempt protocol.SnapshotAttempt
 	if err = file.Sync(); err != nil {
 		return receipt, err
 	}
+	a.boundary("payload-synced")
 	parentPath := filepath.Dir(receiptPath(receipt))
 	if err = a.dir.Mkdir(parentPath); err != nil {
 		return receipt, err
@@ -377,18 +416,20 @@ func (a *backupArchive) receive(s *backupState, attempt protocol.SnapshotAttempt
 	if err = rememberLatestSnapshot(&latest, receipt); err != nil {
 		return receipt, err
 	}
-	if err = s.put("control", latest); err != nil {
+	if err = s.putControl(latest); err != nil {
 		return receipt, err
 	}
 	if err = a.commitControlLocked(s); err != nil {
 		return receipt, err
 	}
+	a.boundary("control-checkpoint")
 	if err = staging.WriteJSON("receipt.json", receipt, false); err != nil {
 		return receipt, err
 	}
 	if err = staging.File().Sync(); err != nil {
 		return receipt, err
 	}
+	a.boundary("receipt-synced")
 	index, err := a.dir.Lock(".locks/index.lock", true, false)
 	if err != nil {
 		return receipt, err
@@ -402,9 +443,11 @@ func (a *backupArchive) receive(s *backupState, attempt protocol.SnapshotAttempt
 	if err != nil {
 		return receipt, err
 	}
+	a.boundary("bundle-renamed")
 	if err = s.recordAttempt(id, key, "published-unindexed", receipt); err != nil {
 		return receipt, fmt.Errorf("bundle published but catalog reconciliation required: %w", err)
 	}
+	a.boundary("attempt-indexing")
 	body, _ := json.Marshal(receipt)
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -420,25 +463,34 @@ func (a *backupArchive) receive(s *backupState, attempt protocol.SnapshotAttempt
 	if err = tx.Commit(); err != nil {
 		return receipt, err
 	}
+	a.boundary("catalog-committed")
 	return receipt, nil
 }
 
 type ArchiveListing struct {
-	Verification   map[string]BackupVerificationStatus `json:"verification,omitempty"`
-	Schema         int                                 `json:"schema"`
-	ArchiveID      string                              `json:"archive_id"`
-	Complete       bool                                `json:"complete"`
-	Entries        []SnapshotReceipt                   `json:"entries"`
-	Diagnostics    []string                            `json:"diagnostics"`
-	Incoming       int                                 `json:"incoming"`
-	Trash          int                                 `json:"trash"`
-	UnavailableIDs []string                            `json:"unavailable_ids,omitempty"`
-	NextCursor     string                              `json:"next_cursor,omitempty"`
+	// Bound to recovery scans only. Keep the public listing format unchanged.
+	verificationHistorySHA256 string
+	Verification              map[string]BackupVerificationStatus `json:"verification,omitempty"`
+	Schema                    int                                 `json:"schema"`
+	ArchiveID                 string                              `json:"archive_id"`
+	Complete                  bool                                `json:"complete"`
+	Entries                   []SnapshotReceipt                   `json:"entries"`
+	Diagnostics               []string                            `json:"diagnostics"`
+	Incoming                  int                                 `json:"incoming"`
+	Trash                     int                                 `json:"trash"`
+	UnavailableIDs            []string                            `json:"unavailable_ids,omitempty"`
+	NextCursor                string                              `json:"next_cursor,omitempty"`
 }
 
 // Receipt scans do not touch the state store, source hosts, or messenger. They
 // use existing read-only-open locks and remain usable on full/read-only media.
 func (a *backupArchive) scan(maxEntries int) (ArchiveListing, error) {
+	return a.scanBundles(maxEntries, nil)
+}
+
+// Recovery additionally verifies the payload and its publication against the
+// checkpoint. Ordinary listing retains its metadata-only cost.
+func (a *backupArchive) scanBundles(maxEntries int, recovery *ArchiveControl) (ArchiveListing, error) {
 	list := ArchiveListing{Schema: 1, ArchiveID: a.identity.ID, Complete: true, Entries: []SnapshotReceipt{}, Diagnostics: []string{}}
 	index, err := a.dir.Lock(".locks/index.lock", false, false)
 	if err != nil {
@@ -497,10 +549,12 @@ func (a *backupArchive) scan(maxEntries int) (ArchiveListing, error) {
 				file, e := child.Open("database.db", unix.O_RDONLY|unix.O_NONBLOCK, 0)
 				if e == nil {
 					info, e := file.Stat()
-					file.Close()
 					if e != nil || !info.Mode().IsRegular() || info.Size() != receipt.Header.Size {
 						err = fmt.Errorf("missing or wrong-size database")
+					} else if recovery != nil {
+						err = validateRecoveryBundle(file, receipt, *recovery)
 					}
+					file.Close()
 				} else {
 					err = e
 				}
@@ -562,7 +616,15 @@ func (a *backupArchive) scan(maxEntries int) (ArchiveListing, error) {
 		}
 		return a.BackupID < b.BackupID
 	})
-	list.Verification, err = a.verificationStatuses(maxEntries)
+	if recovery != nil {
+		history := sha256.New()
+		list.Verification, err = a.readVerificationStatuses(maxEntries, history)
+		if err == nil {
+			list.verificationHistorySHA256 = fmt.Sprintf("%x", history.Sum(nil))
+		}
+	} else {
+		list.Verification, err = a.verificationStatuses(maxEntries)
+	}
 	if err != nil {
 		list.Complete = false
 		list.Diagnostics = append(list.Diagnostics, "verification history unavailable: "+err.Error())

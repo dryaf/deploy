@@ -21,11 +21,14 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 		if v.Options.JSON {
 			return PrintPlan(c.Out, Plan{Version: 1, Server: v.Server, Worker: kind, Operation: "configure", State: "unchanged", Code: "ok", Next: "apply to inspect target prerequisites and credential files"}, true)
 		}
-		fmt.Fprintln(c.Out, "All declaration inputs are present; apply to inspect the target and credential files.")
+		fmt.Fprintln(c.Out, "All required settings are present.")
 		return nil
 	}
 	if v.Options.NonInteractive {
 		return fmt.Errorf("missing_input: %s", strings.Join(missing, ", "))
+	}
+	if v.Operation == "setup" && e.Mode&0200 == 0 {
+		return fmt.Errorf("setup needs a writable inventory to save missing settings. Use %s to review a candidate", workersCommand(v, "configure"))
 	}
 	prompt := c.Prompt
 	if prompt == nil {
@@ -37,16 +40,9 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 			break
 		}
 		for _, field := range missing {
-			label, help := configurationQuestion(field)
-			if help != "" {
-				fmt.Fprintln(c.Err, help)
-			}
-			answer, askErr := prompt.Ask(ctx, label, false)
+			answer, askErr := askConfigurationInput(ctx, prompt, c.Err, e, v.Server, field, kind == "workers" && e.Mode&0200 != 0)
 			if askErr != nil {
 				return askErr
-			}
-			if answer == "" && credentialName(field) != field {
-				answer = "new"
 			}
 			if answer == "" {
 				return fmt.Errorf("%s: a value is required", field)
@@ -76,32 +72,6 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 				}
 				continue
 			default:
-				if answer == "new" {
-					if e.Mode&0200 == 0 {
-						return fmt.Errorf("save a writable inventory before staging new credentials")
-					}
-					var secret string
-					for {
-						var secretErr error
-						secret, secretErr = prompt.Ask(ctx, "Enter "+credentialName(field)+" (hidden)", true)
-						if secretErr != nil {
-							return secretErr
-						}
-						if strings.HasSuffix(field, "signal.recipient_file") && strings.TrimSpace(secret) == "" {
-							secret = "self"
-						}
-						if err := validateConfigurationValue(field, secret); err != nil {
-							fmt.Fprintln(c.Err, "Enter self, an international +country-code phone number, or an approved ACI UUID. Signal usernames are not supported.")
-							continue
-						}
-						break
-					}
-					staged, stageErr := StageCredentialInput(e.File, v.Server, keys[len(keys)-2], keys[len(keys)-1], []byte(secret))
-					if stageErr != nil {
-						return stageErr
-					}
-					answer = "local:" + staged
-				}
 				if strings.HasPrefix(answer, "local:") {
 					keys[len(keys)-1] = strings.TrimSuffix(keys[len(keys)-1], "_file") + "_input"
 					value = strings.TrimPrefix(answer, "local:")
@@ -169,6 +139,10 @@ func (c CLI) configure(ctx context.Context, kind string, v Invocation, inv confi
 	}
 	if v.Options.JSON {
 		return PrintPlan(c.Out, Plan{Version: 1, Server: v.Server, Worker: kind, Operation: "configure", State: "configured", Code: "ok", Next: "deploy " + kind + " " + v.Server}, true)
+	}
+	if kind == "workers" {
+		_, err = fmt.Fprintf(c.Out, "Saved settings in %s.\n", v.Options.Inventory)
+		return err
 	}
 	fmt.Fprintf(c.Out, "Saved %s. Apply with: deploy %s %s\n", v.Options.Inventory, kind, v.Server)
 	return nil

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -135,6 +136,27 @@ func readArchiveTransferBody(r io.Reader, w io.Writer, receipt SnapshotReceipt, 
 }
 
 func workerAdminCommand(server config.ServerConfig, args []string) *exec.Cmd {
+	return workerAdminCommandWithArchive(server, args, nil)
+}
+
+// Use the target's home and XDG environment, just as declarative setup does.
+// Only the fixed variable references are shell expressions. Inventory paths
+// (including spaces and quotes) remain literal arguments.
+func declaredArchiveArgument(backup *config.BackupDeclaration) string {
+	path := backup.Storage.Path
+	if path == "" {
+		if backup.Paths.Data == "" {
+			return `"${XDG_DATA_HOME:-$HOME/.local/share}/deploy/backup-worker/archive"`
+		}
+		path = filepath.Join(backup.Paths.Data, "archive")
+	}
+	if strings.HasPrefix(path, "~/") {
+		return `"$HOME"/` + transport.ShellQuote(strings.TrimPrefix(path, "~/"))
+	}
+	return transport.ShellQuote(path)
+}
+
+func workerAdminCommandWithArchive(server config.ServerConfig, args []string, declared *config.BackupDeclaration) *exec.Cmd {
 	helper := `"$HOME/.local/lib/deploy/backup-worker/deploy"`
 	if server.Desired != nil && server.Desired.Backup != nil {
 		if directory := server.Desired.Backup.Paths.Installation; directory != "" {
@@ -145,12 +167,83 @@ func workerAdminCommand(server config.ServerConfig, args []string) *exec.Cmd {
 			}
 		}
 	}
-	command := "exec " + helper + " backup-worker"
+	return transport.WorkerAdminShell(server, "exec "+helper+" "+workerArchiveArguments(args, declared))
+}
+
+func workerArchiveArguments(args []string, declared *config.BackupDeclaration) string {
+	command := "backup-worker"
 	for _, arg := range args {
 		command += " " + transport.ShellQuote(arg)
 	}
-	sshArgs := append([]string{"-o", "ControlMaster=no", "-o", "ControlPath=none"}, transport.GetSSHBaseArgs(config.ServerEnvironment(server))...)
-	return exec.Command("ssh", append(sshArgs, command)...)
+	if declared != nil {
+		command += " --archive " + declaredArchiveArgument(declared)
+	}
+	return command
+}
+
+func temporaryRecoveryCommand(server config.ServerConfig, artifact string, args []string, declared *config.BackupDeclaration) (*exec.Cmd, error) {
+	if len(args) < 2 || args[0] != "recover" || args[1] != "--local" {
+		return nil, fmt.Errorf("temporary archive helper requires local recovery")
+	}
+	cmd, binary, err := temporaryHelperCommand(server, artifact, workerArchiveArguments(args, declared))
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdin = bytes.NewReader(binary)
+	return cmd, nil
+}
+
+// RestorePage reads a bounded page using the existing read-only worker list
+// protocol. Validate remote data before presenting any choices.
+func RestorePage(server config.ServerConfig, cursor string) (ArchiveListing, error) {
+	const pageSize = 10
+	args := []string{"list", "--local", "--json", "--limit", fmt.Sprint(pageSize)}
+	if cursor != "" {
+		args = append(args, "--cursor", cursor)
+	}
+	var declared *config.BackupDeclaration
+	if server.BackupWorker != nil && server.BackupWorker.Storage.Path != "" {
+		args = append(args, "--archive", server.BackupWorker.Storage.Path)
+	} else if server.Desired != nil && server.Desired.Backup != nil {
+		declared = server.Desired.Backup
+	} else {
+		return ArchiveListing{}, fmt.Errorf("configure the backup archive path first")
+	}
+	cmd := workerAdminCommandWithArchive(server, args, declared)
+	const limit = 4 << 20
+	raw, err := process.LimitedOutput(cmd, 2*time.Minute, limit)
+	if err != nil {
+		return ArchiveListing{}, fmt.Errorf("could not list snapshots. Check SSH and the backup worker with deploy status")
+	}
+	var list ArchiveListing
+	if err = safefs.DecodeJSON(raw, &list, limit); err != nil || list.Schema != 1 || !safefs.ValidID(list.ArchiveID, "a") || !list.Complete || len(list.Entries) > pageSize || len(list.NextCursor) > 4096 || (list.NextCursor != "" && (len(list.Entries) == 0 || list.NextCursor == cursor || strings.ContainsAny(list.NextCursor, "\x00\r\n"))) {
+		return ArchiveListing{}, fmt.Errorf("incomplete or invalid snapshot listing. Inspect the archive before retrying")
+	}
+	for _, r := range list.Entries {
+		if err := validateReceipt(r, list.ArchiveID); err != nil {
+			return ArchiveListing{}, err
+		}
+	}
+	return list, nil
+}
+
+// RestoreSnapshot pins the chosen worker, source, service and generation while
+// the user reviews the selection. The transfer still verifies the exact ID.
+func RestoreSnapshot(server config.ServerConfig, r SnapshotReceipt, output string, out io.Writer) error {
+	if err := validateReceipt(r, r.ArchiveID); err != nil {
+		return err
+	}
+	archive := ""
+	if server.BackupWorker != nil {
+		archive = server.BackupWorker.Storage.Path
+	}
+	filter := ArchiveFilter{Source: r.Header.Attempt.SourceID, Instance: r.Header.Attempt.Service, Generation: r.Header.Generation}
+	destination, err := pullRemoteArchive(server, archive, r.BackupID, false, filter, output)
+	if err != nil {
+		return err
+	}
+	printDownloadedBackup(out, destination)
+	return nil
 }
 
 func pullRemoteArchive(server config.ServerConfig, archive, id string, latest bool, filter ArchiveFilter, output string) (string, error) {
@@ -158,7 +251,15 @@ func pullRemoteArchive(server config.ServerConfig, archive, id string, latest bo
 	if err != nil {
 		return "", err
 	}
-	args := []string{"__export", "--local", "--archive", archive, "--nonce", nonce}
+	args := []string{"__export", "--local", "--nonce", nonce}
+	var declared *config.BackupDeclaration
+	if archive != "" {
+		args = append(args, "--archive", archive)
+	} else if server.Desired != nil && server.Desired.Backup != nil {
+		declared = server.Desired.Backup
+	} else {
+		return "", fmt.Errorf("archive path is required")
+	}
 	if latest {
 		args = append(args, "--latest")
 	} else {
@@ -173,7 +274,7 @@ func pullRemoteArchive(server config.ServerConfig, archive, id string, latest bo
 	if filter.Generation != "" {
 		args = append(args, "--generation", filter.Generation)
 	}
-	cmd := workerAdminCommand(server, args)
+	cmd := workerAdminCommandWithArchive(server, args, declared)
 	stdout, pipeWriter, err := os.Pipe()
 	if err != nil {
 		return "", err

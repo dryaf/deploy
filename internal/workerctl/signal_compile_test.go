@@ -38,7 +38,7 @@ func TestFreshSignalDefersExplicitBackupProducerUntilReservation(t *testing.T) {
 	for _, telegram := range []bool{false, true} {
 		r, paths, review, _ := signalAdoptionFixture(t, telegram)
 		r.Desired.Backup = &config.BackupDeclaration{Freshness: "26h", Notifications: config.DesiredBackupNotifications{Worker: "manager", Route: "alerts"}}
-		r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 500, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 172800, PolicyHealth: true}}
+		r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 500, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 172800, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 		service := *review.Native
 		secrets := map[string][]byte{}
 		for field, path := range map[string]string{"signal_account": service.Spec.AccountFile, "signal_recipient": service.Spec.RecipientFile} {

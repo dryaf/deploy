@@ -403,25 +403,14 @@ func (i managedInstaller) commandState(ctx context.Context, d *safefs.Directory,
 }
 
 func (i managedInstaller) probeCommandPolicy(ctx context.Context, d *safefs.Directory, m ManagedManifest, enrollment bool, grants ...bool) error {
-	probe := i.commandPolicyProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			capability := "__managed-command-policy-probe"
-			if enrollment {
-				capability = "__managed-command-enrollment-probe"
-			}
-			if len(grants) == 1 && grants[0] {
-				capability = "__managed-command-grants-probe"
-			}
-			return probeManagedCapability(ctx, d, name, hash, capability)
-		}
+	capability := "__managed-command-policy-probe"
+	if enrollment {
+		capability = "__managed-command-enrollment-probe"
 	}
-	for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, p.name, p.hash); err != nil {
-			return err
-		}
+	if len(grants) == 1 && grants[0] {
+		capability = "__managed-command-grants-probe"
 	}
-	return nil
+	return capabilityProbe(capability, i.commandPolicyProbe).checkPair(ctx, d, m)
 }
 
 // Delivery renewal retains the disabled command history without admitting a new

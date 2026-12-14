@@ -1,7 +1,6 @@
 package install
 
 import (
-	"context"
 	"fmt"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
@@ -48,11 +47,4 @@ func validateManagedEnrolledCommands(m ManagedManifest, before, after Runtime, u
 		return fmt.Errorf("initial commands cannot replace providers, credentials or LED ownership")
 	}
 	return nil
-}
-func MigrateEnrolledCommands(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-commands")
-}
-
-func MigrateEnrolledCommandPolicy(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-command-policy")
 }

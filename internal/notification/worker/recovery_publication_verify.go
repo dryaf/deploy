@@ -52,32 +52,43 @@ func validPublicationReference(operation string, hashes ...string) error {
 
 // Only immutable retained inputs are read; producer leases are unnecessary.
 // Callers already holding the worker lease use this function without reacquiring it.
-func verifyRetainedPublication(ctx context.Context, root *safefs.Directory, lease *safefs.Lock, c Config, operation, reviewHash, checkpointHash, proofHash, imageHash string, fault func(string) error) (out RecoveryPublicationImage, err error) {
+func verifyRetainedPublication(ctx context.Context, root *safefs.Directory, lease *safefs.Lock, c Config, operation, reviewHash, checkpointHash, proofHash, imageHash string, fault func(string) error) (RecoveryPublicationImage, error) {
+	image, _, err := verifyRetainedPublicationProof(ctx, root, lease, c, operation, reviewHash, checkpointHash, proofHash, imageHash, fault)
+	return image, err
+}
+
+// Return the checkpoint proof already independently verified on both reads of
+// the publication. Callers must not repeat that complete immutable SQL walk
+// merely to retrieve the same proof, especially for retained ancestor chains.
+// No evidence is cached across calls, and the lease/directory checks and second
+// full observation still bracket the publication and checkpoint together.
+func verifyRetainedPublicationProof(ctx context.Context, root *safefs.Directory, lease *safefs.Lock, c Config, operation, reviewHash, checkpointHash, proofHash, imageHash string, fault func(string) error) (out RecoveryPublicationImage, verifiedProof RecoveryCheckpointProof, err error) {
 	if err = validPublicationReference(operation, reviewHash, checkpointHash, proofHash, imageHash); err != nil {
 		return
 	}
 	err = withRetainedCheckpoint(ctx, root, lease, operation, reviewHash, func(stage, d *safefs.Directory, check func() error) error {
-		read := func() (RecoveryPublicationImage, error) {
+		read := func() (RecoveryPublicationImage, RecoveryCheckpointProof, error) {
 			proof, e := readRetainedCheckpoint(ctx, stage, d, c, operation, reviewHash, checkpointHash)
 			if e != nil {
-				return RecoveryPublicationImage{}, e
+				return RecoveryPublicationImage{}, RecoveryCheckpointProof{}, e
 			}
 			if proof.ProofHash != proofHash {
-				return RecoveryPublicationImage{}, fmt.Errorf("publication proof digest mismatch")
+				return RecoveryPublicationImage{}, RecoveryCheckpointProof{}, fmt.Errorf("publication proof digest mismatch")
 			}
 			var intent recoveryCheckpointIntent
 			if e = readCheckpointJSON(d, "intent.json", &intent); e != nil {
-				return RecoveryPublicationImage{}, e
+				return RecoveryPublicationImage{}, RecoveryCheckpointProof{}, e
 			}
 			review := intent.Review
 			review.ReviewHash = ""
 			if intent.Review.ReviewHash != reviewHash || protocol.Hash(review) != reviewHash {
-				return RecoveryPublicationImage{}, fmt.Errorf("publication checkpoint review changed")
+				return RecoveryPublicationImage{}, RecoveryCheckpointProof{}, fmt.Errorf("publication checkpoint review changed")
 			}
-			return readPreparedPublication(ctx, d, proof, intent.Review, imageHash, c.MaxDatabaseBytes)
+			image, e := readPreparedPublication(ctx, d, proof, intent.Review, imageHash, c.MaxDatabaseBytes)
+			return image, proof, e
 		}
 		var e error
-		if out, e = read(); e != nil {
+		if out, verifiedProof, e = read(); e != nil {
 			return e
 		}
 		if e = recoveryBoundary(fault, "recovery_publication_verified"); e != nil {
@@ -86,11 +97,11 @@ func verifyRetainedPublication(ctx context.Context, root *safefs.Directory, leas
 		if e = check(); e != nil {
 			return e
 		}
-		again, e := read()
+		again, againProof, e := read()
 		if e != nil {
 			return e
 		}
-		if again != out {
+		if again != out || againProof != verifiedProof {
 			return fmt.Errorf("retained publication image changed during verification")
 		}
 		return nil

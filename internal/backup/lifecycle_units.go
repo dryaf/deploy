@@ -1,12 +1,33 @@
 package backup
 
 import (
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/dryaf/deploy/internal/process"
 )
+
+// Rotation stops only this timer. A failed manager query must never be
+// journaled as a disabled schedule, since the journal controls the restart.
+func rotationTimerUnits() ([]string, error) {
+	const timer = "deploy-backup.timer"
+	cmd := exec.Command("systemctl", "--user", "is-enabled", timer)
+	out := &process.Buffer{Limit: 1024}
+	cmd.Stdout = out
+	err := process.Run(cmd, 5*time.Second, time.Second)
+	status := strings.TrimSpace(out.String())
+	if err == nil && (status == "enabled" || status == "enabled-runtime") {
+		return []string{timer}, nil
+	}
+	var exit *exec.ExitError
+	if status == "disabled" && errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, nil
+	}
+	return nil, fmt.Errorf("cannot confirm %s enablement before rotation", timer)
+}
 
 // Only ordinary host units can be enabled. Quadlet services are generated and
 // are started through dependencies of these units.

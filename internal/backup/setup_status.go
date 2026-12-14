@@ -34,6 +34,11 @@ type SetupObservation struct {
 	HelperSHA256             string              `json:"-"` // Private local planning input, not user-facing output.
 	ActivationPending        bool                `json:"activation_pending,omitempty"`
 	RecentSuccessfulBackup   bool                `json:"recent_successful_backup"`
+	LastSuccessfulRun        *time.Time          `json:"last_successful_run,omitempty"`
+	LatestAttempt            *RunObservation     `json:"latest_attempt,omitempty"`
+	TimerState               string              `json:"timer_state,omitempty"`
+	NextScheduledRun         *time.Time          `json:"next_scheduled_run,omitempty"`
+	ArchiveFreeBytes         *uint64             `json:"archive_free_bytes,omitempty"`
 	ArchivePath              string              `json:"archive_path,omitempty"`
 	Schedule                 string              `json:"schedule,omitempty"`
 	Timezone                 string              `json:"timezone,omitempty"`
@@ -465,10 +470,30 @@ func inspectSetupForReviewLocked(ctx context.Context, root *safefs.Directory, ho
 			observed.PendingQualification = append(observed.PendingQualification, gate)
 		}
 	}
+	// Only the latest run may qualify activation. Earlier successful runs
+	// are useful to the operator even while the latest attempt is incomplete.
+	currentRun := func(run WorkerRun) bool {
+		return run.ConfigHash == c.ConfigHash && (j.Activity == nil || j.Activity.Version != 2 || j.Activity.Setup != j.RequestHash || j.Activity.CreatedAt != nil && !run.StartedAt.Before(*j.Activity.CreatedAt))
+	}
+	now := time.Now()
 	var run WorkerRun
 	if e := backupEvaluationMeta(tx, "run", &run); e == nil {
-		activityRun := j.Activity == nil || j.Activity.Version != 2 || j.Activity.Setup != j.RequestHash || j.Activity.CreatedAt != nil && !run.StartedAt.Before(*j.Activity.CreatedAt)
-		observed.RecentSuccessfulBackup = activityRun && run.Complete && run.ConfigHash == c.ConfigHash && len(run.Failures) == 0 && !run.FinishedAt.IsZero() && !run.FinishedAt.After(time.Now()) && time.Since(run.FinishedAt) <= time.Hour
+		if currentRun(run) {
+			observed.LatestAttempt = observeAttempt(run, now)
+			if observed.LatestAttempt.State == "succeeded" {
+				observed.LastSuccessfulRun = &run.FinishedAt
+				observed.RecentSuccessfulBackup = now.Sub(run.FinishedAt) <= time.Hour
+			} else {
+				var previous WorkerRun
+				if e := backupEvaluationMeta(tx, "last_successful_run", &previous); e == nil {
+					if currentRun(previous) && observeAttempt(previous, now).State == "succeeded" && !previous.FinishedAt.After(run.StartedAt) {
+						observed.LastSuccessfulRun = &previous.FinishedAt
+					}
+				} else if e != sql.ErrNoRows {
+					return observed, e
+				}
+			}
+		}
 	} else if e != sql.ErrNoRows {
 		return observed, e
 	}
@@ -482,7 +507,7 @@ func inspectSetupForReviewLocked(ctx context.Context, root *safefs.Directory, ho
 		return observed, e
 	}
 	if len(overview) > 0 && overview[0] {
-		observed.Overview, err = readSetupOverview(ctx, tx, control, c.Policy.Freshness)
+		observed.Overview, err = readSetupOverview(ctx, control, c.Policy.Freshness)
 		if err != nil {
 			return observed, err
 		}

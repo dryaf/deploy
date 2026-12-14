@@ -17,16 +17,7 @@ func (i managedInstaller) probeRecovery(ctx context.Context, d *safefs.Directory
 			return err
 		}
 	}
-	probe := i.recoveryProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-recovery-probe")
-		}
-	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe("__managed-recovery-probe", i.recoveryProbe).checkPair(ctx, d, m)
 }
 
 func openManagedStore(m ManagedManifest, c Runtime) (*worker.Store, error) {
@@ -190,16 +181,5 @@ func (i managedInstaller) adoptRecovery(ctx context.Context, d *safefs.Directory
 }
 
 func (i managedInstaller) probeNextRecovery(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.nextRecoveryProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-next-recovery-probe")
-		}
-	}
-	for _, file := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, file.name, file.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-next-recovery-probe", i.nextRecoveryProbe).checkPair(ctx, d, m)
 }

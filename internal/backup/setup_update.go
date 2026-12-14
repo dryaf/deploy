@@ -130,6 +130,11 @@ func beginWorkerSetupUpdate(root, stateRoot *safefs.Directory, journal *WorkerSe
 			if _, _, err = inspectSetupSourcePins(root, *journal, before, paths); err != nil {
 				return err
 			}
+			// Only the standalone, unchanged-policy endpoint move has no
+			// external enrollment or reporting changes to reconcile. Retain this
+			// fact so a failed read-only inspection can return to the exact
+			// predecessor without abandoning a potentially committed mutation.
+			journal.EndpointInspectionOnly = before.Policy.Notifications.Mode != "shared" && journal.Shared == nil && journal.Producer == nil
 		}
 		if !reflect.DeepEqual(before.Policy.Monitoring, request.Policy.Monitoring) {
 			if err := notification.ValidateMonitoringChecks(request.Policy.Monitoring); err != nil {
@@ -167,7 +172,52 @@ func beginWorkerSetupUpdate(root, stateRoot *safefs.Directory, journal *WorkerSe
 	return nil
 }
 
+// Pending journals bind both acknowledgements. Only a committed takeover
+// accepts an ordinary apply and an exact retry as the same configuration.
+func setupJournalRequestHash(j WorkerSetupJournal, request WorkerSetupRequest) string {
+	hash := workerSetupRequestHash(request)
+	if j.Stage != "complete" || j.Updating || j.RecoveryNeeded {
+		return hash
+	}
+	if request.Recover && request.Fenced && hash == j.RecoveryRequestHash {
+		request.Recover, request.Fenced = false, false
+		return workerSetupRequestHash(request)
+	}
+	// Older completed takeovers stored the acknowledgements in RequestHash.
+	if !request.Recover && !request.Fenced && j.RecoveryRequestHash == "" && hash != j.RequestHash {
+		request.Recover, request.Fenced = true, true
+		if workerSetupRequestHash(request) == j.RequestHash {
+			return j.RequestHash
+		}
+	}
+	return hash
+}
+
 // Called only after qualification, runtime publication and the staged database marker.
+func commitWorkerSetupRequest(stateRoot *safefs.Directory, journal *WorkerSetupJournal, request WorkerSetupRequest) error {
+	next := *journal
+	// A trust-only update can disable the schedule without changing either
+	// the desired policy or the runtime. Advance only on successful publication,
+	// so retries and rollback retain the original activation authority.
+	if next.Updating && next.Declaration != nil {
+		next.ActivationRevision++
+		if next.ActivationRevision == 0 {
+			return fmt.Errorf("backup activation revision exhausted")
+		}
+	}
+	next.RecoveryRequestHash = ""
+	if request.Recover {
+		next.RecoveryRequestHash = journal.RequestHash
+		request.Recover, request.Fenced = false, false
+		next.RequestHash = workerSetupRequestHash(request)
+	}
+	if err := commitWorkerSetupJournal(stateRoot, &next); err != nil {
+		return err
+	}
+	*journal = next
+	return nil
+}
+
 func commitWorkerSetupJournal(stateRoot *safefs.Directory, journal *WorkerSetupJournal) error {
 	completed := *journal
 	completed.Stage = "complete"
@@ -176,6 +226,7 @@ func commitWorkerSetupJournal(stateRoot *safefs.Directory, journal *WorkerSetupJ
 	completed.BeforeInstallation = ""
 	completed.CandidateHelper = ""
 	completed.Updating = false
+	completed.EndpointInspectionOnly = false
 	completed.BeforeControl = nil
 	completed.BeforeMinFreeBytes = nil
 	completed.PreviousRequestHash = ""

@@ -1,7 +1,6 @@
 package workerctl
 
 import (
-	"context"
 	"fmt"
 	"github.com/dryaf/deploy/internal/backup"
 	"github.com/dryaf/deploy/internal/config"
@@ -11,16 +10,6 @@ import (
 	"maps"
 	"reflect"
 )
-
-func reconcileSharedProviders(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-	return reconcileSharedPolicy(ctx, r, p, helper, l, "providers")
-}
-func defaultSharedProviders() notificationRemappingLifecycle {
-	l := defaultSharedLimits()
-	l.migrate = install.MigrateEnrolledProviders
-	l.scope = backup.ReconcileVerificationProvidersScope
-	return l
-}
 
 // Locate credential authority through validated coordinator ancestry. The scope
 // selects the predecessor during an unfinished provider change. Every retained

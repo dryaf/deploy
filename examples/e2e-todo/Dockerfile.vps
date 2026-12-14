@@ -1,0 +1,4 @@
+FROM scratch
+COPY todo /todo
+USER 0:0
+ENTRYPOINT ["/todo"]

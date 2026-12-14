@@ -33,7 +33,7 @@ func TestDeliveryLimitsRetainOwnerAndActiveQueuedWork(t *testing.T) {
 			for cycle := 0; cycle < 2; cycle++ {
 				after := current
 				after.MaxMessages += 10
-				must(t, PreflightDeliveryLimits(ctx, path, id, current, after))
+				must(t, DeliveryLimits.Preflight(ctx, path, id, current, after, ""))
 				op, err := safefs.NewID("n")
 				must(t, err)
 				lost := errors.New("lost limits acknowledgement")
@@ -47,12 +47,12 @@ func TestDeliveryLimitsRetainOwnerAndActiveQueuedWork(t *testing.T) {
 				}
 				wrong := after
 				wrong.MaxMessages++
-				if _, err = MigrateDeliveryLimits(ctx, path, id, current, wrong, op); err == nil {
+				if _, err = DeliveryLimits.Migrate(ctx, path, id, current, wrong, op, ""); err == nil {
 					t.Fatal("changed retry accepted")
 				}
-				receipt, err := MigrateDeliveryLimits(ctx, path, id, current, after, op)
+				receipt, err := DeliveryLimits.Migrate(ctx, path, id, current, after, op, "")
 				must(t, err)
-				again, err := MigrateDeliveryLimits(ctx, path, id, current, after, op)
+				again, err := DeliveryLimits.Migrate(ctx, path, id, current, after, op, "")
 				must(t, err)
 				if protocol.Hash(again) != protocol.Hash(receipt) {
 					t.Fatal("retry changed receipt")
@@ -119,12 +119,12 @@ func TestDeliveryLimitsRefuseUndersizedBudgetAndLostAuthorityBeforeIntent(t *tes
 				after.Producers = append([]Enrollment(nil), before.Producers...)
 				after.Producers[0].MaxSilenceSeconds++
 			}
-			if err = PreflightDeliveryLimits(ctx, path, id, before, after); err == nil {
+			if err = DeliveryLimits.Preflight(ctx, path, id, before, after, ""); err == nil {
 				t.Fatal("review accepted damaged or undersized change")
 			}
 			op, err := safefs.NewID("n")
 			must(t, err)
-			if _, err = MigrateDeliveryLimits(ctx, path, id, before, after, op); err == nil {
+			if _, err = DeliveryLimits.Migrate(ctx, path, id, before, after, op, ""); err == nil {
 				t.Fatal("migration accepted damaged authority")
 			}
 			if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {
@@ -156,18 +156,18 @@ func TestDeliveryLimitsRetainLEDDispositionAndFaults(t *testing.T) {
 				for cycle := range 2 {
 					next := c
 					next.MaxMessages++
-					migrate := MigrateDeliveryLimits
+					migrate := DeliveryLimits.Migrate
 					version := 26
 					if producerCase {
 						next = c
 						next.Producers = append([]Enrollment(nil), c.Producers...)
 						next.Producers[0].MaxSilenceSeconds++
-						migrate = MigrateDeliveryProducerPolicy
+						migrate = DeliveryProducerPolicy.Migrate
 						version = 29
 					}
 					if kind == "destination" {
 						next = c
-						migrate = MigrateDeliveryProviders
+						migrate = DeliveryProviders.Migrate
 						version = 30
 					}
 					if kind == "routes" {
@@ -177,12 +177,12 @@ func TestDeliveryLimitsRetainLEDDispositionAndFaults(t *testing.T) {
 							route.Revision = fmt.Sprintf("changed-%d", cycle)
 							next.Routes[name] = route
 						}
-						migrate = MigrateDeliveryRoutes
+						migrate = DeliveryRoutes.Migrate
 						version = 28
 					}
 					op, err := safefs.NewID("n")
 					must(t, err)
-					receipt, err := migrate(ctx, path, output.Identity, c, next, op)
+					receipt, err := migrate(ctx, path, output.Identity, c, next, op, "")
 					must(t, err)
 					if receipt.Version != version || receipt.LEDOutputHash == "" || receipt.DeliveryOwner == nil || *receipt.DeliveryOwner != owner {
 						t.Fatal("production policy lost output/owner pins")

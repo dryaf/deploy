@@ -38,12 +38,11 @@ func testCommandProducerPolicyCLI(t *testing.T, root string, write func(string, 
 	originalManifest := manifest()
 	declaration := func(quota int, access bool) string {
 		required, health := producer.Required, producer.PolicyHealth
-		routes, extra := "[alerts]", ""
+		routes, extra := "[alerts]", ", interactive_context: true, context_kinds: [incident]"
 		if access {
 			required = false
-			health = !health
 			routes = "[alerts, audit]"
-			extra = ", interactive_context: true, context_kinds: [source]"
+			extra = ", interactive_context: true, context_kinds: [incident, source]"
 		}
 		return fmt.Sprintf("      producers: {backup-worker: {routes: %s, required: %t, max_messages: %d, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: %t%s}}\n", routes, required, quota, producer.MaxSilenceSeconds, producer.MaxEvidenceSeconds, health, extra)
 	}

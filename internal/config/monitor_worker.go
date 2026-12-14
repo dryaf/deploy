@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"net/url"
@@ -71,24 +72,14 @@ type MonitorThreshold struct {
 
 func normalizeMonitor(file string, m *MonitorDeclaration) error {
 	fail := func(message string) error { return fmt.Errorf("monitor_worker: %s", message) }
-	if m.Enabled == nil {
-		yes := true
-		m.Enabled = &yes
-	}
-	if m.Local == nil {
-		yes := true
-		m.Local = &yes
-	}
-	if m.Interval == "" {
-		m.Interval = "60s"
-	}
+	m.Enabled = cmp.Or(m.Enabled, new(true))
+	m.Local = cmp.Or(m.Local, new(true))
+	m.Interval = cmp.Or(m.Interval, "60s")
 	interval, err := PositiveWorkerDuration(m.Interval, 24*time.Hour)
 	if err != nil || interval < 5*time.Second {
 		return fail("interval must be between 5s and 24h")
 	}
-	if m.Timeout == "" {
-		m.Timeout = "5s"
-	}
+	m.Timeout = cmp.Or(m.Timeout, "5s")
 	timeout, err := PositiveWorkerDuration(m.Timeout, time.Minute)
 	if err != nil || timeout >= interval {
 		return fail("timeout must be positive, at most 1m and shorter than interval")
@@ -100,42 +91,26 @@ func normalizeMonitor(file string, m *MonitorDeclaration) error {
 	if err != nil || stale <= interval+timeout {
 		return fail("stale_after must cover the interval plus timeout")
 	}
-	if m.RepeatAfter == "" {
-		m.RepeatAfter = "6h"
-	}
+	m.RepeatAfter = cmp.Or(m.RepeatAfter, "6h")
 	if _, err := PositiveWorkerDuration(m.RepeatAfter, 30*24*time.Hour); err != nil {
 		return fail("invalid repeat_after")
 	}
-	if m.Concurrency == 0 {
-		m.Concurrency = 4
-	}
+	m.Concurrency = cmp.Or(m.Concurrency, 4)
 	if m.Concurrency < 1 || m.Concurrency > 16 {
 		return fail("concurrency must be 1..16")
 	}
-	if m.FailureCount == 0 {
-		m.FailureCount = 3
-	}
-	if m.RecoveryCount == 0 {
-		m.RecoveryCount = 2
-	}
+	m.FailureCount = cmp.Or(m.FailureCount, 3)
+	m.RecoveryCount = cmp.Or(m.RecoveryCount, 2)
 	if m.FailureCount < 1 || m.FailureCount > 100 || m.RecoveryCount < 1 || m.RecoveryCount > 100 {
 		return fail("failure_count and recovery_count must be 1..100")
 	}
-	if m.History.Retention == "" {
-		m.History.Retention = "168h"
-	}
+	m.History.Retention = cmp.Or(m.History.Retention, "168h")
 	if _, err := PositiveWorkerDuration(m.History.Retention, 365*24*time.Hour); err != nil {
 		return fail("invalid history.retention")
 	}
-	if m.History.MaxSamples == 0 {
-		m.History.MaxSamples = 100000
-	}
-	if m.History.MaxDatabaseBytes == 0 {
-		m.History.MaxDatabaseBytes = 64 << 20
-	}
-	if m.History.MinFreeBytes == 0 {
-		m.History.MinFreeBytes = 128 << 20
-	}
+	m.History.MaxSamples = cmp.Or(m.History.MaxSamples, 100000)
+	m.History.MaxDatabaseBytes = cmp.Or(m.History.MaxDatabaseBytes, 64<<20)
+	m.History.MinFreeBytes = cmp.Or(m.History.MinFreeBytes, 128<<20)
 	if m.History.MaxSamples < 100 || m.History.MaxSamples > 10000000 || m.History.MaxDatabaseBytes < 4<<20 || m.History.MaxDatabaseBytes > 1<<30 || m.History.MinFreeBytes < 0 {
 		return fail("invalid history storage limits")
 	}
@@ -151,8 +126,11 @@ func normalizeMonitor(file string, m *MonitorDeclaration) error {
 	}
 	slices.Sort(m.Targets)
 	if m.HostThresholds == nil {
-		a, b, c, d, e, f := 90.0, 80.0, 90.0, 85.0, 90.0, 85.0
-		m.HostThresholds = map[string]MonitorThreshold{"cpu_percent": {Above: &a, RecoverBelow: &b}, "memory_percent": {Above: &c, RecoverBelow: &d}, "disk_percent": {Above: &e, RecoverBelow: &f}}
+		m.HostThresholds = map[string]MonitorThreshold{
+			"cpu_percent":    {Above: new(90.0), RecoverBelow: new(80.0)},
+			"memory_percent": {Above: new(90.0), RecoverBelow: new(85.0)},
+			"disk_percent":   {Above: new(90.0), RecoverBelow: new(85.0)},
+		}
 	}
 	for name, rule := range m.HostThresholds {
 		if name != "cpu_percent" && name != "memory_percent" && name != "disk_percent" {
@@ -174,67 +152,11 @@ func normalizeMonitor(file string, m *MonitorDeclaration) error {
 			return fail("remote probes must select a declared target server")
 		}
 		if p.Kind == "http" {
-			u, err := url.Parse(p.URL)
-			if len(p.URL) > 4096 || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
-				return fail("HTTP probes require an http(s) URL without userinfo or fragment")
+			if err := normalizeHTTPProbe(file, &p); err != nil {
+				return fail(err.Error())
 			}
-			if p.Server != "" || p.Path != "" || p.Unit != "" || p.Container != "" {
-				return fail("HTTP probes run on the monitor host and cannot name remote operations")
-			}
-			if p.Method == "" {
-				p.Method = "GET"
-			}
-			if p.Method != "GET" && p.Method != "HEAD" {
-				return fail("HTTP probe methods are GET or HEAD")
-			}
-			if p.StatusMin == 0 {
-				p.StatusMin = 200
-			}
-			if p.StatusMax == 0 {
-				p.StatusMax = 299
-			}
-			if p.StatusMin < 100 || p.StatusMax > 599 || p.StatusMax < p.StatusMin {
-				return fail("invalid expected HTTP status range")
-			}
-			if p.HeadersFile != "" && p.HeadersInput != "" {
-				return fail("HTTP headers_file and headers_input are mutually exclusive")
-			}
-			if p.HeadersFile != "" && !TargetPath(p.HeadersFile) {
-				return fail("headers_file must be a private target path")
-			}
-			if p.HeadersInput != "" {
-				var err error
-				p.HeadersInput, err = localInventoryPath(file, p.HeadersInput)
-				if err != nil {
-					return fail("invalid headers_input")
-				}
-			}
-		} else {
-			if p.Server == "" {
-				return fail("remote probe requires server")
-			}
-			if p.URL != "" || p.Method != "" || p.HeadersFile != "" || p.HeadersInput != "" || p.StatusMin != 0 || p.StatusMax != 0 {
-				return fail("HTTP fields cannot be used by remote probes")
-			}
-			switch p.Kind {
-			case "disk", "file", "sqlite":
-				if (p.Path == "/" && p.Kind != "disk") || (p.Path != "/" && !TargetPath(p.Path)) {
-					return fail("remote observation requires an absolute or ~/path")
-				}
-				if p.Unit != "" || p.Container != "" {
-					return fail("path observations cannot run service/container operations")
-				}
-			case "service":
-				if !validMonitorUnit(p.Unit) || p.Path != "" || p.Container != "" {
-					return fail("service probe requires one literal .service unit")
-				}
-			case "container":
-				if !ValidInventoryName(p.Container) || p.Path != "" || p.Unit != "" {
-					return fail("container probe requires one literal container name")
-				}
-			default:
-				return fail("supported probes are http, disk, file, sqlite, service and container")
-			}
+		} else if err := validateRemoteProbe(p); err != nil {
+			return fail(err.Error())
 		}
 		if len(p.Thresholds) > 8 {
 			return fail("at most eight threshold series per probe")
@@ -255,27 +177,20 @@ func normalizeMonitor(file string, m *MonitorDeclaration) error {
 		hosts++
 	}
 	subjects := hosts * (1 + len(m.HostThresholds))
+	jobs := hosts
 	for _, p := range m.Probes {
 		subjects += 1 + len(p.Thresholds)
-	}
-	if subjects > 128 {
-		return fail("target/probe thresholds exceed the bounded 128-subject budget")
-	}
-	jobs := len(m.Targets)
-	if WorkerEnabled(m.Local) {
-		jobs++
-	}
-	for _, p := range m.Probes {
 		if p.Kind == "http" {
 			jobs++
 		}
 	}
+	if subjects > 128 {
+		return fail("target/probe thresholds exceed the bounded 128-subject budget")
+	}
 	if time.Duration((jobs+m.Concurrency-1)/m.Concurrency)*timeout+interval >= stale {
 		return fail("stale_after must also cover the worst-case bounded collection time; increase concurrency/stale_after or reduce timeout/probes")
 	}
-	if m.Notifications.Route == "" {
-		m.Notifications.Route = "alerts"
-	}
+	m.Notifications.Route = cmp.Or(m.Notifications.Route, "alerts")
 	if !ValidInventoryName(m.Notifications.Route) {
 		return fail("invalid notification route")
 	}
@@ -289,6 +204,68 @@ func normalizeMonitor(file string, m *MonitorDeclaration) error {
 		return fail("monitoring uses a native helper; image and relay_image are not applicable")
 	}
 	return normalizeArtifacts(file, &m.Artifacts)
+}
+
+func normalizeHTTPProbe(file string, p *MonitorProbe) error {
+	u, err := url.Parse(p.URL)
+	if len(p.URL) > 4096 || err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("HTTP probes require an http(s) URL without userinfo or fragment")
+	}
+	if p.Server != "" || p.Path != "" || p.Unit != "" || p.Container != "" {
+		return fmt.Errorf("HTTP probes run on the monitor host and cannot name remote operations")
+	}
+	p.Method = cmp.Or(p.Method, "GET")
+	if p.Method != "GET" && p.Method != "HEAD" {
+		return fmt.Errorf("HTTP probe methods are GET or HEAD")
+	}
+	p.StatusMin = cmp.Or(p.StatusMin, 200)
+	p.StatusMax = cmp.Or(p.StatusMax, 299)
+	if p.StatusMin < 100 || p.StatusMax > 599 || p.StatusMax < p.StatusMin {
+		return fmt.Errorf("invalid expected HTTP status range")
+	}
+	if p.HeadersFile != "" && p.HeadersInput != "" {
+		return fmt.Errorf("HTTP headers_file and headers_input are mutually exclusive")
+	}
+	if p.HeadersFile != "" && !TargetPath(p.HeadersFile) {
+		return fmt.Errorf("headers_file must be a private target path")
+	}
+	if p.HeadersInput != "" {
+		var err error
+		p.HeadersInput, err = localInventoryPath(file, p.HeadersInput)
+		if err != nil {
+			return fmt.Errorf("invalid headers_input")
+		}
+	}
+	return nil
+}
+
+func validateRemoteProbe(p MonitorProbe) error {
+	if p.Server == "" {
+		return fmt.Errorf("remote probe requires server")
+	}
+	if p.URL != "" || p.Method != "" || p.HeadersFile != "" || p.HeadersInput != "" || p.StatusMin != 0 || p.StatusMax != 0 {
+		return fmt.Errorf("HTTP fields cannot be used by remote probes")
+	}
+	switch p.Kind {
+	case "disk", "file", "sqlite":
+		if (p.Path == "/" && p.Kind != "disk") || (p.Path != "/" && !TargetPath(p.Path)) {
+			return fmt.Errorf("remote observation requires an absolute or ~/path")
+		}
+		if p.Unit != "" || p.Container != "" {
+			return fmt.Errorf("path observations cannot run service/container operations")
+		}
+	case "service":
+		if !validMonitorUnit(p.Unit) || p.Path != "" || p.Container != "" {
+			return fmt.Errorf("service probe requires one literal .service unit")
+		}
+	case "container":
+		if !ValidInventoryName(p.Container) || p.Path != "" || p.Unit != "" {
+			return fmt.Errorf("container probe requires one literal container name")
+		}
+	default:
+		return fmt.Errorf("supported probes are http, disk, file, sqlite, service and container")
+	}
+	return nil
 }
 
 // MonitorSeries is shared by declaration and runtime validation.
@@ -331,8 +308,7 @@ func normalizeMonitorThreshold(r *MonitorThreshold, failures, recoveries int) er
 			return fmt.Errorf("above threshold uses recover_below")
 		}
 		if r.RecoverBelow == nil {
-			v := *r.Above
-			r.RecoverBelow = &v
+			r.RecoverBelow = new(*r.Above)
 		}
 		if *r.RecoverBelow > *r.Above {
 			return fmt.Errorf("recover_below cannot exceed above")
@@ -342,25 +318,18 @@ func normalizeMonitorThreshold(r *MonitorThreshold, failures, recoveries int) er
 			return fmt.Errorf("below threshold uses recover_above")
 		}
 		if r.RecoverAbove == nil {
-			v := *r.Below
-			r.RecoverAbove = &v
+			r.RecoverAbove = new(*r.Below)
 		}
 		if *r.RecoverAbove < *r.Below {
 			return fmt.Errorf("recover_above cannot be less than below")
 		}
 	}
-	if r.BreachCount == 0 {
-		r.BreachCount = failures
-	}
-	if r.RecoveryCount == 0 {
-		r.RecoveryCount = recoveries
-	}
+	r.BreachCount = cmp.Or(r.BreachCount, failures)
+	r.RecoveryCount = cmp.Or(r.RecoveryCount, recoveries)
 	if r.BreachCount < 1 || r.BreachCount > 100 || r.RecoveryCount < 1 || r.RecoveryCount > 100 {
 		return fmt.Errorf("threshold counts must be 1..100")
 	}
-	if r.Severity == "" {
-		r.Severity = "warning"
-	}
+	r.Severity = cmp.Or(r.Severity, "warning")
 	if r.Severity != "warning" && r.Severity != "critical" {
 		return fmt.Errorf("threshold severity must be warning or critical")
 	}

@@ -281,7 +281,7 @@ func (s *Store) health(ctx context.Context, resolveInheritedWorker bool) (h Heal
 	active := map[string]bool{}
 	retired := map[string]*ProducerRetirement{}
 	for _, p := range s.config.Producers {
-		if err = s.ownership(p.Producer, func(o *ownership) error {
+		if err = s.readOwnershipLocked(p.Producer, func(o *ownership) error {
 			active[p.Producer.ID] = o.Active != "" && o.Generations[o.Active] == "active"
 			retired[p.Producer.ID] = o.Retirement
 			return nil

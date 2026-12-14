@@ -158,7 +158,7 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 		return result, nil
 	}
 	if kind == "notification-worker" {
-		fmt.Fprintln(c.Err, "Qualification pauses an eligible active gateway until fresh observations are recorded and you apply again. Queued work and delivery ownership remain retained. Previously disabled commands stay disabled.")
+		fmt.Fprintln(c.Err, "Verification can pause alerts until you record the new checks and enable delivery again. Queued work is kept. Disabled commands stay disabled.")
 	}
 	result, err := call()
 	if err != nil {
@@ -166,7 +166,7 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 	}
 	if !result.QualificationSession.Recorded {
 		session := *result.QualificationSession
-		fmt.Fprintln(c.Err, "Record observations you have actually performed. Use pending to defer a check; passed/failed requires an evidence file. No tests or provider sends run here.")
+		fmt.Fprintln(c.Err, "Record only checks you performed. Press Enter to defer. Passed and failed checks require an evidence file. This step sends no messages.")
 		if session.LEDEnvironmentRequired && !session.AcknowledgementPending {
 			if kind != "notification-worker" {
 				return fmt.Errorf("backup qualification returned unexpected LED environment requirements")
@@ -196,6 +196,7 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 				}
 			}
 		}
+		var previousFile string
 		for _, check := range session.Checks {
 			if session.AcknowledgementPending || check.Result != "pending" {
 				continue
@@ -203,20 +204,35 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 			if _, err := fmt.Fprintln(c.Err, qualificationGuidance(check.ID)); err != nil {
 				return err
 			}
-			answer, err := prompt.Ask(ctx, check.Scope+" / "+check.ID+" (pending, passed, failed)", false)
-			if err != nil {
-				return err
+			name := check.Scope + " / " + check.ID
+			if c.everyday {
+				name = strings.ReplaceAll(name, "_", " ")
 			}
-			answer = strings.ToLower(strings.TrimSpace(answer))
+			var answer string
+			for {
+				value, err := prompt.Ask(ctx, name+" (pending, passed, failed)", false)
+				if err != nil {
+					return err
+				}
+				answer = strings.ToLower(strings.TrimSpace(value))
+				if answer == "" || answer == "pending" || answer == "passed" || answer == "failed" {
+					break
+				}
+				fmt.Fprintln(c.Err, "Choose pending, passed or failed.")
+			}
 			if answer == "" || answer == "pending" {
 				continue
 			}
-			if answer != "passed" && answer != "failed" {
-				return fmt.Errorf("choose pending, passed or failed; prior observations remain in the draft")
+			label := "Evidence file on this computer for " + name
+			if previousFile != "" {
+				label += " [Enter to reuse the previous file]"
 			}
-			file, err := prompt.Ask(ctx, "Operator-local evidence file for "+check.ID, false)
+			file, err := prompt.Ask(ctx, label, false)
 			if err != nil {
 				return err
+			}
+			if file == "" {
+				file = previousFile
 			}
 			digest, err := qualificationEvidenceDigest(file)
 			if err != nil {
@@ -231,6 +247,7 @@ func (c CLI) qualifyWorker(ctx context.Context, kind string, v Invocation, inv c
 			if result.QualificationSession.ID != session.ID {
 				return fmt.Errorf("qualification session changed during observations")
 			}
+			previousFile = file
 		}
 		r.Action, r.Observation = "qualify-commit", &install.QualificationObservation{Session: session.ID}
 		result, err = call()

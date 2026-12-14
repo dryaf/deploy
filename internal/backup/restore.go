@@ -103,6 +103,9 @@ func applicationCheckSuite(ctx context.Context, base, positive string, expectedD
 	}
 	defer os.RemoveAll(absent)
 	if _, err = checker(ctx, absent); !checkerRejected(err) {
+		if err != nil {
+			return empty, fmt.Errorf("absent-database negative control could not complete: %w", err)
+		}
 		return empty, fmt.Errorf("checker accepted an absent database; contract is ineffective")
 	}
 	incompatible, err := os.MkdirTemp(base, "incompatible-")
@@ -123,6 +126,9 @@ func applicationCheckSuite(ctx context.Context, base, positive string, expectedD
 		return empty, closeErr
 	}
 	if _, err = checker(ctx, incompatible); !checkerRejected(err) {
+		if err != nil {
+			return empty, fmt.Errorf("incompatible-database negative control could not complete: %w", err)
+		}
 		return empty, fmt.Errorf("checker accepted an incompatible database; contract is ineffective")
 	}
 	result, err := checker(ctx, positive)

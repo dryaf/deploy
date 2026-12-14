@@ -2,8 +2,8 @@ package backup
 
 import (
 	"context"
-	"database/sql"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/dryaf/deploy/internal/safefs"
@@ -30,11 +30,10 @@ func InspectOverview(ctx context.Context, home string) (SetupObservation, error)
 type SetupOverview struct {
 	Instances []ExpectedInstance
 	Freshness time.Duration
-	Run       *WorkerRun
 	Truncated bool
 }
 
-func readSetupOverview(ctx context.Context, tx *sql.Tx, control ArchiveControl, freshness string) (*SetupOverview, error) {
+func readSetupOverview(ctx context.Context, control ArchiveControl, freshness string) (*SetupOverview, error) {
 	o := &SetupOverview{}
 	o.Freshness, _ = time.ParseDuration(freshness)
 	keys := make([]string, 0, len(control.Instances))
@@ -53,11 +52,52 @@ func readSetupOverview(ctx context.Context, tx *sql.Tx, control ArchiveControl, 
 		}
 		o.Instances = append(o.Instances, instance)
 	}
-	var run WorkerRun
-	if err := backupEvaluationMeta(tx, "run", &run); err == nil {
-		o.Run = &run
-	} else if err != sql.ErrNoRows {
-		return nil, err
-	}
 	return o, ctx.Err()
+}
+
+// RunObservation excludes source IDs, paths and raw diagnostic text.
+type RunObservation struct {
+	State    string    `json:"state"`
+	At       time.Time `json:"at"`
+	Captured int       `json:"captured"`
+	Failures int       `json:"failures"`
+	Reason   string    `json:"reason,omitempty"`
+}
+
+func observeAttempt(r WorkerRun, now time.Time) *RunObservation {
+	o := &RunObservation{State: "unfinished", At: r.StartedAt, Captured: r.Captured, Failures: len(r.Failures)}
+	if r.StartedAt.After(now) {
+		o.State = "unknown"
+		o.Reason = "Check the worker clock"
+		return o
+	}
+	if r.FinishedAt.IsZero() {
+		return o
+	}
+	o.At = r.FinishedAt
+	if r.FinishedAt.After(now) || r.FinishedAt.Before(r.StartedAt) {
+		o.State = "unknown"
+		o.Reason = "Check the worker clock"
+		return o
+	}
+	if r.Complete && o.Failures == 0 {
+		o.State = "succeeded"
+		return o
+	}
+	o.State = "failed"
+	o.Reason = "Capture or verification failed"
+	for _, reason := range r.Failures {
+		switch {
+		case reason == "no active database snapshots completed":
+			o.Reason = "No databases captured. Check the application backup opt-in and release it"
+			return o
+		case strings.HasPrefix(reason, "source inventory unavailable"):
+			o.Reason = "Could not verify the source inventory"
+		case strings.HasPrefix(reason, "snapshot validation failed"):
+			if o.Reason == "Capture or verification failed" {
+				o.Reason = "Snapshot validation failed"
+			}
+		}
+	}
+	return o
 }

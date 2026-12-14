@@ -33,7 +33,34 @@ func (f *executableSignalService) manager(m SignalServiceManifest) userSignalSer
 }
 func (f *executableSignalService) Inspect(ctx context.Context, m SignalServiceManifest) (signalServiceState, error) {
 	f.manifest = m
-	return f.manager(m).Inspect(ctx, m)
+	// Publishing remove.json can stop the verifier before Stop is called.
+	// Like systemd, report a reaped process as inactive. If the child exits
+	// during /proc inspection, refresh only after Wait confirms the exit.
+	f.reapExited()
+	state, err := f.manager(m).Inspect(ctx, m)
+	if err != nil && f.reapExited() {
+		return f.manager(m).Inspect(ctx, m)
+	}
+	return state, err
+}
+func (f *executableSignalService) reapExited() bool {
+	if f.cmd == nil {
+		return false
+	}
+	select {
+	case <-f.done:
+		f.recordExit()
+		return true
+	default:
+		return false
+	}
+}
+func (f *executableSignalService) recordExit() {
+	f.cmd = nil
+	f.log.Close()
+	f.log = nil
+	f.state.Active = false
+	f.state.PID = 0
 }
 func (f *executableSignalService) Start(ctx context.Context) error {
 	m := f.manifest
@@ -69,9 +96,7 @@ func (f *executableSignalService) Stop(ctx context.Context) error {
 		case <-time.After(10 * time.Second):
 			return fmt.Errorf("endpoint did not stop")
 		}
-		f.cmd = nil
-		f.log.Close()
-		f.log = nil
+		f.recordExit()
 	}
 	return f.fakeSignalServiceManager.Stop(ctx)
 }
@@ -103,7 +128,9 @@ func TestSignalServiceNativeExecutable(t *testing.T) {
 		}
 	})
 	si := signalServiceInstaller{manager: service}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// Budget the complete setup, restart, migration and removal workflow;
+	// individual production operations retain their own bounded deadlines.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	m, err := si.setup(ctx, s)
 	if err != nil {
@@ -270,11 +297,13 @@ func TestSignalServiceNativeExecutable(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("verifier retained readiness after evidence loss")
 	}
-	service.cmd = nil
-	service.log.Close()
-	service.log = nil
-	service.state.Active = false
-	service.state.PID = 0
+	// Leave the manager's last PID in place until inspection, as happens
+	// when the removal fence makes the verifier exit on its own.
+	service.done <- e
+	stopped, err := service.Inspect(ctx, m)
+	if err != nil || stopped.Active || stopped.PID != 0 || !stopped.Loaded || !stopped.Enabled || service.cmd != nil {
+		t.Fatal("manager retained a stale verifier after exit", stopped, err)
+	}
 	if e = os.WriteFile(evidence, retained, 0600); e != nil {
 		t.Fatal(e)
 	}

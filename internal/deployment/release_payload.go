@@ -22,6 +22,9 @@ type releasePayload struct {
 }
 
 func selectedArtifacts(n config.NormalizedConfig) []string {
+	if n.Config.Simple {
+		return nil
+	}
 	if n.Mode == config.ModeBinary && len(n.Config.Artifacts.Include) == 0 {
 		return []string{"Dockerfile.vps", "migrations", "files"}
 	}
@@ -88,6 +91,20 @@ func captureRelease(p ReleasePlan, binary string) (*releasePayload, error) {
 		payload.Binary = filepath.Join(dir, "artifacts", n.Config.BinaryName)
 		if err := copyRegularFile(binary, payload.Binary); err != nil {
 			return nil, err
+		}
+		if n.Config.Simple {
+			info, err := os.Stat(payload.Binary)
+			if err != nil {
+				return nil, err
+			}
+			if info.Mode().Perm()&0100 == 0 {
+				return nil, fmt.Errorf("Go build produced no executable. Use a main package at the project root or configure build.dir in the full format")
+			}
+			// A static Go binary needs no host build context or user Dockerfile.
+			const recipe = "FROM scratch\nCOPY server /server\nENTRYPOINT [\"/server\"]\n"
+			if err := os.WriteFile(filepath.Join(dir, "artifacts", "Dockerfile.vps"), []byte(recipe), 0600); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if n.Env.SyncEnvFile != "" {

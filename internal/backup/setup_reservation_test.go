@@ -110,3 +110,54 @@ func TestSetupSessionReservationNeverEnrollsSources(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupHostReservationRetry(t *testing.T) {
+	d, err := safefs.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	h := setupHost{stateRoot: d}
+	req := WorkerSetupRequest{Operation: "reserve", Declaration: &SetupDeclaration{Version: 1}}
+	var j WorkerSetupJournal
+	hash := workerSetupRequestHash(req)
+	if err := h.start(&j, req, hash); err != nil {
+		t.Fatal(err)
+	}
+	for _, retirement := range []*setupSourceRetirement{nil, {}} {
+		j.SourceRetirement = retirement
+		reply, err := h.reservation(&j, req, hash)
+		if err != nil || reply.Schema != 1 || reply.Stage != "reserved" || reply.WorkerID != j.WorkerID || reply.ArchiveID != j.ArchiveID {
+			t.Fatalf("unexpected identity %+v, %v", reply, err)
+		}
+		if reply.Producer == nil || j.Producer == nil || *reply.Producer != *j.Producer {
+			t.Fatal("producer mismatch")
+		}
+		if reply.PolicyUpdateRequired != (retirement != nil) || reply.NotificationPolicyUpdateRequired {
+			t.Fatalf("unexpected reservation %+v, %v", reply, err)
+		}
+	}
+	var stored WorkerSetupJournal
+	if err := d.ReadJSON("setup.json", &stored); err != nil || stored.Stage != "started" || stored.RequestHash != hash || stored.Producer == nil || *stored.Producer != *j.Producer {
+		t.Fatal("reservation changed setup identity", err)
+	}
+}
+
+func TestSetupHostStrictFrames(t *testing.T) {
+	var frames bytes.Buffer
+	for _, body := range []string{`{"operation":"finish"}`, `{"operation":"finish","extra":true}`} {
+		if err := protocol.WriteBackupFrame(&frames, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var step WorkerSetupStep
+	if err := readSetupFrame(&frames, &step); err != nil || step.Operation != "finish" {
+		t.Fatal(step, err)
+	}
+	if err := readSetupFrame(&frames, &step); err == nil {
+		t.Fatal("unknown setup field accepted")
+	}
+	if err := readSetupFrame(&frames, &step); err == nil {
+		t.Fatal("missing frame accepted")
+	}
+}

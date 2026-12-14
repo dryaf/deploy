@@ -29,57 +29,39 @@ func ValidateEnrolledFreshnessChange(before, after Config) error {
 	return nil
 }
 func validateEnrolledPolicyChange(version int, before, after Config) error {
-	if version == 31 || version == 32 || version == 33 || version == 34 || version == 35 {
+	policy := DeliveryPolicy(version)
+	switch {
+	case policy.RequiresCommandHistory():
 		if before.Interaction == nil || after.Interaction == nil {
 			return fmt.Errorf("command policy changes require retained enrollment")
 		}
-		if version == 33 || version == 35 {
-			return ValidateEnrolledRoutesChange(before, after)
-		}
-		if version == 34 {
-			return ValidateEnrolledProducerPolicyChange(before, after)
-		}
-		if version == 32 {
-			return ValidateEnrolledFreshnessChange(before, after)
-		}
-		return ValidateEnrolledLimitsChange(before, after)
-	}
-
-	if version == 21 || version == 24 || version == 23 || version == 25 {
+		version -= 30
+	case policy.direct():
 		if before.Interaction != nil || after.Interaction != nil {
 			return fmt.Errorf("production limit migration excludes command policy")
 		}
-		if version == 23 || version == 25 {
-			return ValidateEnrolledRoutesChange(before, after)
-		}
-		if version == 24 {
-			return ValidateEnrolledProducerPolicyChange(before, after)
-		}
+		version -= 20
+	}
+	switch version {
+	case 1:
 		return ValidateEnrolledLimitsChange(before, after)
-	}
-	if version == 13 {
-		return ValidateEnrolledCommandActivityChange(before, after)
-	}
-	if version == 12 {
-		return ValidateEnrolledCommandPolicyChange(before, after)
-	}
-	if version == 11 {
-		return ValidateEnrolledCommandsChange(before, after)
-	}
-	if version == 4 {
-		return ValidateEnrolledProducerPolicyChange(before, after)
-	}
-	if version == 3 || version == 5 {
-		return ValidateEnrolledRoutesChange(before, after)
-	}
-	if version == 2 {
+	case 2:
 		return ValidateEnrolledFreshnessChange(before, after)
-	}
-	if version != 1 {
+	case 3, 5:
+		return ValidateEnrolledRoutesChange(before, after)
+	case 4:
+		return ValidateEnrolledProducerPolicyChange(before, after)
+	case 11:
+		return ValidateEnrolledCommandsChange(before, after)
+	case 12:
+		return ValidateEnrolledCommandPolicyChange(before, after)
+	case 13:
+		return ValidateEnrolledCommandActivityChange(before, after)
+	default:
 		return fmt.Errorf("unknown enrolled policy version")
 	}
-	return ValidateEnrolledLimitsChange(before, after)
 }
+
 func PreflightEnrolledFreshness(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
 	return preflightEnrolledPolicy(ctx, state, id, before, after, 2)
 }

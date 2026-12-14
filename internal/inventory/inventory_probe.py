@@ -13,8 +13,14 @@ import subprocess
 import sys
 import time
 
+command_address_space = None
 if sys.platform == "linux":
-    resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+    command_address_space = resource.getrlimit(resource.RLIMIT_AS)
+    soft, hard = command_address_space
+    parser_limit = 256 * 1024 * 1024
+    if soft != resource.RLIM_INFINITY:
+        parser_limit = min(parser_limit, soft)
+    resource.setrlimit(resource.RLIMIT_AS, (parser_limit, hard))
 LIMIT = 1024 * 1024
 END = time.monotonic() + 25
 result = {"schema": 1, "uid": os.getuid(), "files": [], "units": {},
@@ -53,9 +59,18 @@ def read_file(name, limit=LIMIT):
         os.close(fd)
 
 
+def restore_command_limits():
+    # Bound this Python parser, not Podman's Go runtime, which reserves a larger
+    # virtual address arena even for a small read-only query. Preserve any limit
+    # imposed by our caller; child output, time and process lifetime stay bounded.
+    if command_address_space is not None:
+        resource.setrlimit(resource.RLIMIT_AS, command_address_space)
+
+
 def command(args):
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
+                            stdin=subprocess.DEVNULL, start_new_session=True,
+                            preexec_fn=restore_command_limits)
     try:
         output = bytearray()
         with selectors.DefaultSelector() as selector:

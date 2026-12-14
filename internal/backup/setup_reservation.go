@@ -39,6 +39,25 @@ func ReserveWorker(ctx context.Context, plan SetupPlan) (WorkerSetupResponse, er
 	return SetupWorker(ctx, plan)
 }
 
+func (h setupHost) reservation(j *WorkerSetupJournal, request WorkerSetupRequest, hash string) (WorkerSetupResponse, error) {
+	var reservation ProducerReservation
+	var err error
+	update := true
+	switch {
+	case j.RequestHash != hash:
+		reservation, err = inspectSetupUpdateReservation(h.root, h.stateRoot, j, request)
+	case j.Updating:
+		reservation, err = inspectPendingSetupUpdateReservation(h.root, h.stateRoot, j, request)
+	default:
+		reservation, err = reserveSetupProducer(h.stateRoot, j)
+		update = j.SourceRetirement != nil
+	}
+	if err != nil {
+		return WorkerSetupResponse{}, err
+	}
+	return WorkerSetupResponse{Schema: 1, Stage: "reserved", WorkerID: j.WorkerID, ArchiveID: j.ArchiveID, Producer: &reservation, PolicyUpdateRequired: update}, nil
+}
+
 func reserveSetupProducer(d *safefs.Directory, j *WorkerSetupJournal) (ProducerReservation, error) {
 	if j.Declaration == nil || j.Updating || j.RecoveryNeeded {
 		return ProducerReservation{}, fmt.Errorf("backup lifecycle is not available for producer reservation")

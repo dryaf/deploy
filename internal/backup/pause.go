@@ -3,7 +3,6 @@ package backup
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -52,15 +51,6 @@ func schedulerLockContext(ctx context.Context, state *backupState) (*safefs.Lock
 	}
 }
 
-func putMetaTx(tx *sql.Tx, key string, value any) error {
-	body, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, string(body))
-	return err
-}
-
 func setWorkerPause(state *backupState, until time.Time) error {
 	lock, err := schedulerLock(state)
 	if err != nil {
@@ -72,10 +62,10 @@ func setWorkerPause(state *backupState, until time.Time) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = putMetaTx(tx, "paused_until", until.UTC()); err != nil {
+	if err = putStateMeta(tx, "paused_until", until.UTC()); err != nil {
 		return err
 	}
-	if err = putMetaTx(tx, "backup_catchup", backupCatchup{}); err != nil {
+	if err = putStateMeta(tx, "backup_catchup", backupCatchup{}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -107,10 +97,10 @@ func requestBackupCatchup(state *backupState, now time.Time, explicit bool) erro
 		return err
 	}
 	defer tx.Rollback()
-	if err = putMetaTx(tx, "backup_catchup", backupCatchup{id, now.UTC()}); err != nil {
+	if err = putStateMeta(tx, "backup_catchup", backupCatchup{id, now.UTC()}); err != nil {
 		return err
 	}
-	if err = putMetaTx(tx, "paused_until", time.Time{}); err != nil {
+	if err = putStateMeta(tx, "paused_until", time.Time{}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -184,7 +174,26 @@ func admitWorkerRun(ctx context.Context, state *backupState, run WorkerRun) (str
 	if err = state.get("backup_catchup", &pending); err != nil && err != sql.ErrNoRows {
 		return "", err
 	}
-	return pending.ID, state.put("run", run)
+	// Preserve the last successful pass before replacing the current record,
+	// including on the first run after upgrading. This is display history only.
+	tx, err := state.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var previous WorkerRun
+	if err := backupEvaluationMeta(tx, "run", &previous); err != nil && err != sql.ErrNoRows {
+		return "", err
+	}
+	if previous.Complete && len(previous.Failures) == 0 && !previous.FinishedAt.IsZero() && !previous.FinishedAt.After(time.Now()) {
+		if err := putStateMeta(tx, "last_successful_run", previous); err != nil {
+			return "", err
+		}
+	}
+	if err := putStateMeta(tx, "run", run); err != nil {
+		return "", err
+	}
+	return pending.ID, tx.Commit()
 }
 
 func finishWorkerRun(state *backupState, run WorkerRun, catchupID string) error {
@@ -204,11 +213,11 @@ func finishWorkerRun(state *backupState, run WorkerRun, catchupID string) error 
 		return err
 	}
 	defer tx.Rollback()
-	if err = putMetaTx(tx, "run", run); err != nil {
+	if err = putStateMeta(tx, "run", run); err != nil {
 		return err
 	}
 	if run.Complete && catchupID != "" && pending.ID == catchupID {
-		if err = putMetaTx(tx, "backup_catchup", backupCatchup{}); err != nil {
+		if err = putStateMeta(tx, "backup_catchup", backupCatchup{}); err != nil {
 			return err
 		}
 	}

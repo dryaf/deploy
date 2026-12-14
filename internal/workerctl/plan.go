@@ -39,6 +39,36 @@ type Plan struct {
 	Next         string             `json:"next,omitempty"`
 }
 
+// Keep the offline preview and the accepted monitor operations in sync.
+func monitorActions(operation string, enabled bool) []string {
+	if !enabled && (operation == "apply" || operation == "resume") {
+		operation = "disable"
+	}
+	switch operation {
+	case "status":
+		return []string{"read monitor service state, latest observations and pending alerts"}
+	case "history":
+		return []string{"read stored monitoring samples for the selected time range and probe"}
+	case "plan":
+		return []string{"compare the declared monitor configuration and helper with the installed revision"}
+	case "configure":
+		return []string{"review missing monitor settings and save confirmed inventory edits"}
+	case "run":
+		return []string{"collect one monitoring cycle and process eligible notifications"}
+	case "qualify":
+		return []string{"verify recent observations and record qualification for the current monitoring revision"}
+	case "activate":
+		return []string{"verify qualification and enable continuous monitoring"}
+	case "disable":
+		return []string{"stop and disable the owned monitor service", "retain observations, history and pending notifications"}
+	case "uninstall":
+		return []string{"verify ownership and source grants", "stop the owned monitor service", "revoke enrolled source keys", "remove the owned service and retain monitoring state"}
+	case "apply", "resume":
+		return []string{"reconcile monitor identity and restricted source access", "bind declared notification consumers", "stage the monitor service and private runtime", "review observations and qualify separately before activation"}
+	}
+	return nil
+}
+
 func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) (Plan, error) {
 	p := Plan{Version: 1, Server: alias, Worker: kind, Operation: operation, State: "planned", Code: "ok"}
 	if inv.Version != 3 {
@@ -57,7 +87,10 @@ func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) 
 		if d.Monitor == nil {
 			return omittedDeclarationPlan(p, d)
 		}
-		p.Actions = []string{"reserve an independent monitoring producer and SSH keys", "enroll bounded read-only source observations", "bind all declared gateway consumers", "install inactive service and private runtime", "collect actual observations, qualify and explicitly activate"}
+		p.Actions = monitorActions(operation, config.WorkerEnabled(d.Monitor.Enabled))
+		if p.Actions == nil {
+			return p, fmt.Errorf("unsupported monitoring operation")
+		}
 	case "backup-worker":
 		d = backupDesired(d)
 		if d.Backup == nil {
@@ -96,45 +129,47 @@ func DeclarationPlan(inv config.ServerInventory, kind, alias, operation string) 
 		p.DesiredScope = 1
 		p.DesiredHash, _ = d.NotificationFingerprint()
 	}
-	switch operation {
-	case "uninstall":
-		if kind == "backup-worker" {
-			p.Actions = []string{"verify retained installation and source administrator endpoints", "stop worker activity and revoke source access", "remove only unchanged owned service/configuration files", "retain archive, identities and lifecycle history"}
-		} else {
-			p.Actions = []string{"verify the retained unbound gateway and reject dependent consumers", "stop and remove its owned verification service", "retain gateway identity, database, credentials and audit history"}
+	if kind != "monitor-worker" {
+		switch operation {
+		case "uninstall":
+			if kind == "backup-worker" {
+				p.Actions = []string{"verify retained installation and source administrator endpoints", "stop worker activity and revoke source access", "remove only unchanged owned service/configuration files", "retain archive, identities and lifecycle history"}
+			} else {
+				p.Actions = []string{"verify the retained unbound gateway and reject dependent consumers", "stop and remove its owned verification service", "retain gateway identity, database, credentials and audit history"}
+			}
+		case "status":
+			p.Actions = []string{"read target filesystem/service observations and canonical installation receipts"}
+		case "adopt":
+			if kind == "backup-worker" {
+				p.Actions = []string{"verify saved YAML against retained standalone backup and archive ownership", "retain source keys, writer identity and runtime files while recording declaration ownership"}
+				break
+			}
+			p.Actions = []string{"verify saved YAML against the existing unbound direct-provider gateway and owned native service", "atomically record coordinator ownership without changing services or credentials"}
+		case "import":
+			p.Actions = []string{"verify retained domain ownership without changing services", "emit representable YAML as a review candidate; preserve identities and history"}
+		case "configure":
+			p.Actions = []string{"collect missing declaration inputs and private credential references", "save a concurrency-checked YAML edit or emit a read-only candidate"}
+		case "qualify":
+			p.Actions = []string{"verify the current completed enrollment and qualification binding", "collect operator observations and evidence file digests", "retain a resumable private draft and record supplied observations without activation"}
+		case "activate":
+			if kind != "backup-worker" {
+				return p, fmt.Errorf("notification delivery admission uses apply after qualification")
+			}
+			p.Actions = []string{"verify exact installed declaration and current qualification", "verify a recent successful backup, restricted sources and reporting ownership", "enable the declared schedule and reconcile any retained activation intent"}
+		case "run":
+			if kind != "backup-worker" {
+				return p, fmt.Errorf("the short run command is for backup-worker; notification workers run under their managed service")
+			}
+			if !config.WorkerEnabled(d.Backup.Enabled) {
+				return p, fmt.Errorf("enable and apply the backup declaration before requesting a manual run")
+			}
+			p.Actions = []string{"verify exact installed declaration, artifact and owned backup service", "request a manual backup only if the service is idle; retain timer state", "inspect actual backup results separately before schedule activation"}
+		case "test":
+			if kind != "notification-worker" {
+				return p, fmt.Errorf("the short test command is for notification-worker; backup diagnostics use notify-test")
+			}
+			p.Actions = []string{"verify the exact installed declaration and retained diagnostic outcome", "send one explicitly requested diagnostic only if no attempt was started", "retain the outcome without granting production qualification"}
 		}
-	case "status":
-		p.Actions = []string{"read target filesystem/service observations and canonical installation receipts"}
-	case "adopt":
-		if kind == "backup-worker" {
-			p.Actions = []string{"verify saved YAML against retained standalone backup and archive ownership", "retain source keys, writer identity and runtime files while recording declaration ownership"}
-			break
-		}
-		p.Actions = []string{"verify saved YAML against the existing unbound direct-provider gateway and owned native service", "atomically record coordinator ownership without changing services or credentials"}
-	case "import":
-		p.Actions = []string{"verify retained domain ownership without changing services", "emit representable YAML as a review candidate; preserve identities and history"}
-	case "configure":
-		p.Actions = []string{"collect missing declaration inputs and private credential references", "save a concurrency-checked YAML edit or emit a read-only candidate"}
-	case "qualify":
-		p.Actions = []string{"verify the current completed enrollment and qualification binding", "collect operator observations and evidence file digests", "retain a resumable private draft and record supplied observations without activation"}
-	case "activate":
-		if kind != "backup-worker" && kind != "monitor-worker" {
-			return p, fmt.Errorf("notification delivery admission uses apply after qualification")
-		}
-		p.Actions = []string{"verify exact installed declaration and current qualification", "verify a recent successful backup, restricted sources and reporting ownership", "enable the declared schedule and reconcile any retained activation intent"}
-	case "run":
-		if kind != "backup-worker" && kind != "monitor-worker" {
-			return p, fmt.Errorf("the short run command is for backup-worker; notification workers run under their managed service")
-		}
-		if kind == "backup-worker" && !config.WorkerEnabled(d.Backup.Enabled) || kind == "monitor-worker" && !config.WorkerEnabled(d.Monitor.Enabled) {
-			return p, fmt.Errorf("enable and apply the backup declaration before requesting a manual run")
-		}
-		p.Actions = []string{"verify exact installed declaration, artifact and owned backup service", "request a manual backup only if the service is idle; retain timer state", "inspect actual backup results separately before schedule activation"}
-	case "test":
-		if kind != "notification-worker" {
-			return p, fmt.Errorf("the short test command is for notification-worker; backup diagnostics use notify-test")
-		}
-		p.Actions = []string{"verify the exact installed declaration and retained diagnostic outcome", "send one explicitly requested diagnostic only if no attempt was started", "retain the outcome without granting production qualification"}
 	}
 	if operation != "import" {
 		p.Missing = MissingForWorker(kind, d)
@@ -337,6 +372,9 @@ func changeClass(field string) string {
 }
 
 func MissingForWorker(kind string, d config.DesiredWorkers) []string {
+	if kind == "workers" {
+		return d.MissingInputs()
+	}
 	if kind == "monitor-worker" {
 		d.Backup = nil
 		d.Notification = nil

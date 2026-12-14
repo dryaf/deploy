@@ -198,7 +198,7 @@ func enrollBootstrap(ctx context.Context, state string, expected protocol.Identi
 			}
 			return e.Receipt, verified.Close()
 		}
-		s, err = openStoreWithBootstrapEnrollment(state, effective, false, nil, true, expected, "", &b, &e)
+		s, err = openStore(state, effective, storeAdmission{expected: expected, bootstrap: &b, enrollment: &e})
 	}
 	if err != nil {
 		return zero, err

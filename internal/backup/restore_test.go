@@ -5,6 +5,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,5 +42,28 @@ func TestBackupRestoreContractRejectsIneffectiveAndWrongInput(t *testing.T) {
 	}
 	if _, err := applicationCheckSuite(context.Background(), root, positive, digest, timedOut); err == nil {
 		t.Fatal("timeout counted as negative rejection")
+	}
+}
+
+func TestBackupRestoreNegativeControlExecutionFailure(t *testing.T) {
+	for _, failedCall := range []int{1, 2} {
+		t.Run(fmt.Sprint(failedCall), func(t *testing.T) {
+			root := t.TempDir()
+			calls := 0
+			checker := func(context.Context, string) (ApplicationCheckResult, error) {
+				calls++
+				if calls == failedCall {
+					return ApplicationCheckResult{}, &applicationCheckError{Kind: "execution-failed", Cause: context.DeadlineExceeded}
+				}
+				return ApplicationCheckResult{}, &applicationCheckError{Kind: "application-rejected", Cause: errors.New("schema absent")}
+			}
+			_, err := applicationCheckSuite(context.Background(), root, filepath.Join(root, "positive"), strings.Repeat("a", 64), checker)
+			if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "accepted") {
+				t.Fatalf("failed execution was misreported as application acceptance: %v", err)
+			}
+			if calls != failedCall {
+				t.Fatal("verification continued after an inconclusive control", calls)
+			}
+		})
 	}
 }

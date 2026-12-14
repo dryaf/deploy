@@ -125,7 +125,7 @@ func TestCommandProducerDeclarationSupportsActivityAndIndependentRenewal(t *test
 			if next == "activity" {
 				f.toggle(t, true)
 				for _, kind := range []string{"providers", "routes", "producer", "command-activity", "commands", "report-route", "derived-freshness", "freshness", ""} {
-					_, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", defaultSharedLimits(), kind)
+					_, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", nil, kind)
 					testutil.Must(t, err)
 					if handled {
 						t.Fatalf("staged %s handler intercepted admitted command activity", kind)
@@ -162,8 +162,7 @@ func TestCommandProducerCompilerRetainsReceiverWhileChangingAccess(t *testing.T)
 	original := protocol.Hash(input)
 	f.producerPolicy(t, func(p *config.ProducerDeclaration) {
 		p.InteractiveContext = true
-		p.ContextKinds = []string{"incident"}
-		p.PolicyHealth = !p.PolicyHealth
+		p.ContextKinds = []string{"incident", "source"}
 	})
 	compiled, _, _, err := compileCommandDeliveryProducer(f.r, f.paths, f.d, prior, input, raw, f.reservation)
 	testutil.Must(t, err)

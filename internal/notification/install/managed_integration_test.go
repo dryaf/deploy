@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,10 +41,18 @@ func (f *executableManagedServices) Stop(ctx context.Context) error {
 			// The wait result is consumed even on failure. Clear the process
 			// before returning so cleanup cannot wait on the same channel twice.
 			f.cmd = nil
+			logName := f.log.Name()
 			f.log.Close()
 			f.log = nil
 			if err != nil {
-				return fmt.Errorf("verification process exit: %w", err)
+				// These processes use only synthetic test inputs. Preserve bounded
+				// diagnostics before TempDir cleanup removes the failed fixture.
+				var output []byte
+				if log, openErr := os.Open(logName); openErr == nil {
+					output, _ = io.ReadAll(io.LimitReader(log, 16384))
+					log.Close()
+				}
+				return fmt.Errorf("verification process exit: %w; fixture log: %s", err, output)
 			}
 		case <-ctx.Done():
 			return ctx.Err()

@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,9 +11,65 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dryaf/deploy/internal/notification/protocol"
 )
+
+func TestNativeSignalHealthCancellation(t *testing.T) {
+	for _, body := range []bool{false, true} {
+		t.Run(fmt.Sprintf("headers-flushed-%t", body), func(t *testing.T) {
+			root, err := os.MkdirTemp("", "signal-health-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(root)
+			socket := filepath.Join(root, "api.sock")
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			if err = os.Chmod(socket, 0600); err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan struct{})
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if body {
+					w.WriteHeader(http.StatusOK)
+					w.(http.Flusher).Flush()
+				}
+				close(started)
+				<-r.Context().Done()
+			})}
+			served := make(chan error, 1)
+			go func() { served <- server.Serve(listener) }()
+			defer func() { server.Close(); <-served }()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				result <- checkNativeSignalHealth(ctx, socket, 0, nil, func([]byte) error {
+					return fmt.Errorf("incomplete health response was verified")
+				})
+			}()
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("health request did not reach the actual Unix endpoint")
+			}
+			cancel()
+			select {
+			case err = <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("shutdown lost cancellation: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("cancelled health request did not stop")
+			}
+		})
+	}
+}
 
 func TestManagedSignalHealthPins(t *testing.T) {
 	spec, _, _, p, _ := managedSignalFixture(t)

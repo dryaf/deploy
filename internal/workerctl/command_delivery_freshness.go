@@ -8,18 +8,6 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
-func isCommandDeliveryPolicy(kind string) bool {
-	return commandProviderPolicy(kind) || kind == "command-routes" || kind == "command-derived-freshness" || kind == "command-report-route" || kind == "command-report-route-declaration" || kind == "command-limits" || kind == "command-freshness" || kind == "command-producer" || kind == "command-declaration"
-}
-func defaultCommandDeliveryFreshness(helper string) deliveryProviderLifecycle {
-	l := defaultCommandDeliveryLimits(helper)
-	l.kind = "command-freshness"
-	l.review = install.ReviewCommandDeliveryFreshness
-	l.rotate = install.ChangePausedCommandDeliveryFreshness
-	l.inspectRotate = install.InspectPausedCommandDeliveryFreshness
-	l.scope = backup.ReconcileDeliveryProducerScope
-	return l
-}
 func compileCommandDeliveryFreshness(r ControlRequest, p ResolvedPaths, d *safefs.Directory, j OperationJournal, input install.RuntimeInput, raw []byte, reservation backup.ProducerReservation) (CompiledNotification, *notificationInputPins, *notificationInputPins, error) {
 	compiled, b, a, err := compileDeliveryLimits(r, p, d, j, input, raw, reservation)
 	if err != nil {

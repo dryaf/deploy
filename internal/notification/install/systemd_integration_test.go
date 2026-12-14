@@ -85,7 +85,7 @@ func TestNotificationRealUserSandbox(t *testing.T) {
 	defer cancel()
 	args := []string{"--user", "--wait", "--pipe", "--collect", "--unit=deploy-notification-probe-" + id, "--setenv=DEPLOY_NOTIFICATION_SANDBOX_PROBE=" + base}
 	// Match the generated verification unit's sandbox/resource properties.
-	for _, property := range []string{"Type=exec", "RuntimeMaxSec=20s", "TimeoutStopSec=5s", "KillMode=control-group", "UMask=0077", "MemoryMax=256M", "TasksMax=64", "CPUQuota=100%", "LimitNOFILE=1024", "NoNewPrivileges=true", "PrivateUsers=true", "CapabilityBoundingSet=", "AmbientCapabilities=", "PrivateDevices=true", "ProtectSystem=strict", "ProtectHome=read-only", "ReadWritePaths=" + systemdPath(filepath.Join(base, "state")), "InaccessiblePaths=" + systemdPath(filepath.Join(base, "excluded")) + fmt.Sprintf(" -/run/user/%d/podman -/run/user/%d/docker.sock", os.Getuid(), os.Getuid()), "RestrictAddressFamilies=AF_UNIX", "RestrictSUIDSGID=true", "LockPersonality=true"} {
+	for _, property := range []string{"Type=exec", "RuntimeMaxSec=20s", "TimeoutStopSec=5s", "KillMode=control-group", "UMask=0077", "MemoryMax=256M", "TasksMax=64", "CPUQuota=100%", "LimitNOFILE=1024", "NoNewPrivileges=true", "PrivateUsers=true", "CapabilityBoundingSet=", "AmbientCapabilities=", "PrivateDevices=true", "ProtectSystem=strict", "ProtectHome=read-only", "ReadWritePaths=" + systemdPath(filepath.Join(base, "state")), "InaccessiblePaths=" + systemdPath(filepath.Join(base, "excluded")) + fmt.Sprintf(" -/run/user/%d/podman -/run/user/%d/docker.sock", os.Getuid(), os.Getuid()), "RestrictAddressFamilies=AF_UNIX", "LockPersonality=true"} {
 		args = append(args, "--property="+property)
 	}
 	args = append(args, "--", executable, "-test.run=^TestNotificationUserSandboxProbe$", "-test.v")

@@ -1,9 +1,11 @@
 package backup
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"sort"
 	"strings"
@@ -119,6 +121,10 @@ func (a *backupArchive) writeVerification(state *backupState, control *ArchiveCo
 }
 
 func (a *backupArchive) verificationStatuses(limit int) (map[string]BackupVerificationStatus, error) {
+	return a.readVerificationStatuses(limit, nil)
+}
+
+func (a *backupArchive) readVerificationStatuses(limit int, history hash.Hash) (map[string]BackupVerificationStatus, error) {
 	result := map[string]BackupVerificationStatus{}
 	var records []ArchiveVerification
 	dir, err := a.dir.Sub("control/verification")
@@ -133,6 +139,9 @@ func (a *backupArchive) verificationStatuses(limit int) (map[string]BackupVerifi
 	if len(entries) > limit {
 		return result, fmt.Errorf("verification history scan limit reached")
 	}
+	if history != nil {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if safefs.IsJSONTemporary(name) {
@@ -141,7 +150,7 @@ func (a *backupArchive) verificationStatuses(limit int) (map[string]BackupVerifi
 		if !strings.HasSuffix(name, ".json") || !safefs.ValidID(strings.TrimSuffix(name, ".json"), "n") {
 			return result, fmt.Errorf("unknown verification history entry")
 		}
-		file, err := dir.Open(name, unix.O_RDONLY, 0)
+		file, err := dir.Open(name, unix.O_RDONLY|unix.O_NONBLOCK, 0)
 		if err != nil {
 			return result, err
 		}
@@ -154,7 +163,20 @@ func (a *backupArchive) verificationStatuses(limit int) (map[string]BackupVerifi
 		if err = protocol.StrictBackupJSON(body, &shape); err != nil {
 			return result, err
 		}
+		// Hash the same bytes used for status reduction, including superseded
+		// checks and application records that have no structural status.
+		if history != nil {
+			fmt.Fprintf(history, "%s %x\n", name, sha256.Sum256(body))
+		}
 		if _, application := shape["contract_sha256"]; application {
+			if history != nil {
+				var record ApplicationVerification
+				if protocol.StrictBackupJSON(body, &record) != nil || record.Schema != 1 || record.ID+".json" != name ||
+					record.ArchiveID != a.identity.ID || !safefs.ValidID(record.BackupID, "b") ||
+					!safefs.DigestPattern.MatchString(record.SnapshotSHA256) || record.ContractSHA256 != restoreCheckContract(record.Checker) {
+					return result, fmt.Errorf("invalid application verification identity")
+				}
+			}
 			continue
 		}
 		var record ArchiveVerification

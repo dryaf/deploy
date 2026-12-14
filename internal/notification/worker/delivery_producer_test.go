@@ -36,7 +36,7 @@ func TestDeliveryProducerPolicyKeepsObservationsAndQueuedWork(t *testing.T) {
 			next.Producers[0].MaxSilenceSeconds = 300
 			next.Producers[0].MaxEvidenceSeconds = 172800
 			next.Producers[0].MaxMessages++
-			must(t, PreflightDeliveryProducerPolicy(ctx, path, id, before, next))
+			must(t, DeliveryProducerPolicy.Preflight(ctx, path, id, before, next, ""))
 			op, err := safefs.NewID("n")
 			must(t, err)
 			lost := errors.New("lost production policy reply")
@@ -50,7 +50,7 @@ func TestDeliveryProducerPolicyKeepsObservationsAndQueuedWork(t *testing.T) {
 				t.Fatal("missed boundary", err)
 			}
 			for range 2 {
-				again, err := MigrateDeliveryProducerPolicy(ctx, path, id, before, next, op)
+				again, err := DeliveryProducerPolicy.Migrate(ctx, path, id, before, next, op, "")
 				must(t, err)
 				if protocol.Hash(again) != protocol.Hash(receipt) {
 					t.Fatal("retry changed policy")
@@ -60,7 +60,7 @@ func TestDeliveryProducerPolicyKeepsObservationsAndQueuedWork(t *testing.T) {
 			budgets.MaxMessages++
 			op, err = safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateDeliveryLimits(ctx, path, id, next, budgets, op)
+			_, err = DeliveryLimits.Migrate(ctx, path, id, next, budgets, op, "")
 			must(t, err)
 			s, err = OpenManagedDelivery(path, budgets, id, revision, owner, protocol.Hash(owner), protocol.Hash("new activation"))
 			must(t, err)
@@ -107,12 +107,12 @@ func TestDeliveryProducerAccessChangesRequireSettledQueue(t *testing.T) {
 			case "identity":
 				after.Producers[0].Producer.ID = "replacement"
 			}
-			if err = PreflightDeliveryProducerPolicy(ctx, path, id, before, after); err == nil {
+			if err = DeliveryProducerPolicy.Preflight(ctx, path, id, before, after, ""); err == nil {
 				t.Fatal("review ignored pending audience/authority")
 			}
 			op, err := safefs.NewID("n")
 			must(t, err)
-			if _, err = MigrateDeliveryProducerPolicy(ctx, path, id, before, after, op); err == nil {
+			if _, err = DeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, ""); err == nil {
 				t.Fatal("pending access change admitted")
 			}
 			if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {
@@ -142,10 +142,10 @@ func TestDeliveryProducerAccessChangesKeepOwnerWithSettledQueue(t *testing.T) {
 				after.Producers[0].InteractiveContext = true
 				after.Producers[0].ContextKinds = []string{"source"}
 			}
-			must(t, PreflightDeliveryProducerPolicy(ctx, path, id, before, after))
+			must(t, DeliveryProducerPolicy.Preflight(ctx, path, id, before, after, ""))
 			op, err := safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateDeliveryProducerPolicy(ctx, path, id, before, after, op)
+			_, err = DeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, "")
 			must(t, err)
 			s, err = OpenManagedDelivery(path, after, id, revision, owner, protocol.Hash(owner), protocol.Hash("new activation"))
 			must(t, err)

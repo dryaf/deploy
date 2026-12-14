@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -365,6 +366,7 @@ func (a *backupArchive) deleteRetainedBundle(state *backupState, receipt Snapsho
 			return fmt.Errorf("conflicting deletion intent: %w", err)
 		}
 	}
+	a.boundary("prune-intent")
 	parent, err := a.dir.Sub(filepath.Dir(receiptPath(receipt)))
 	if err != nil {
 		return err
@@ -384,13 +386,16 @@ func (a *backupArchive) deleteRetainedBundle(state *backupState, receipt Snapsho
 	if err != nil {
 		return err
 	}
+	a.boundary("prune-trash")
 	if _, err = state.db.Exec("DELETE FROM bundles WHERE id=?", receipt.BackupID); err != nil {
 		return err
 	}
+	a.boundary("prune-catalog")
 	controlLock.Close()
 	if err = unix.Unlinkat(int(directory.File().Fd()), "database.db", 0); err != nil {
 		return err
 	}
+	a.boundary("prune-payload")
 	if err = unix.Unlinkat(int(directory.File().Fd()), "receipt.json", 0); err != nil {
 		return err
 	}
@@ -400,12 +405,16 @@ func (a *backupArchive) deleteRetainedBundle(state *backupState, receipt Snapsho
 	if err = unix.Unlinkat(int(trash.File().Fd()), receipt.BackupID, unix.AT_REMOVEDIR); err != nil {
 		return err
 	}
-	return trash.File().Sync()
+	if err = trash.File().Sync(); err != nil {
+		return err
+	}
+	a.boundary("prune-finished")
+	return nil
 }
 
 // Published receipts are authoritative history. Re-indexing never grants fresh
 // success to an abandoned run or silently creates missing source generations.
-func (a *backupArchive) reconcilePublished(state *backupState) error {
+func (a *backupArchive) reconcilePublished(state *backupState, validate func(*os.File) (protocol.SnapshotValidation, error)) error {
 	listing, err := a.scan(100000)
 	if err != nil {
 		return err
@@ -439,7 +448,7 @@ func (a *backupArchive) reconcilePublished(state *backupState) error {
 					err = fmt.Errorf("orphan bundle checksum mismatch")
 				}
 				if err == nil {
-					_, err = isolatedSnapshotValidation(file, false, 5*time.Minute)
+					_, err = validate(file)
 				}
 				file.Close()
 			}

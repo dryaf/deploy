@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +49,7 @@ type WorkerSetupRequest struct {
 }
 
 type WorkerSetupJournal struct {
+	EndpointInspectionOnly   bool                                           `json:"endpoint_inspection_only,omitempty"`
 	SharedPolicyExpansion    *setupSourceExpansion                          `json:"shared_policy_expansion,omitempty"`
 	SharedPolicyUpdate       *sharedPolicyUpdate                            `json:"shared_policy_update,omitempty"`
 	SharedPolicyHistory      *sharedPolicyReference                         `json:"shared_policy_history,omitempty"`
@@ -80,6 +82,8 @@ type WorkerSetupJournal struct {
 	Schema                   int                                            `json:"schema"`
 	ID                       string                                         `json:"id"`
 	RequestHash              string                                         `json:"request_hash"`
+	ActivationRevision       uint64                                         `json:"activation_revision,omitempty"`
+	RecoveryRequestHash      string                                         `json:"recovery_request_hash,omitempty"`
 	WorkerID                 string                                         `json:"worker_id"`
 	ArchiveID                string                                         `json:"archive_id"`
 	Stage                    string                                         `json:"stage"`
@@ -124,37 +128,27 @@ func SendSetupFrame(value any) error {
 	return protocol.WriteBackupFrame(os.Stdout, body)
 }
 
+func readSetupFrame(r io.Reader, dst any) error {
+	raw, err := protocol.ReadBackupFrame(r)
+	if err != nil {
+		return err
+	}
+	return protocol.StrictBackupJSON(raw, dst)
+}
+
 func WorkerSetupCoordinator() error {
 	timer := time.AfterFunc(30*time.Minute, func() { os.Stdin.Close(); os.Stdout.Close() })
 	defer timer.Stop()
-	raw, err := protocol.ReadBackupFrame(os.Stdin)
-	if err != nil {
-		return err
-	}
+
 	var request WorkerSetupRequest
-	if err = protocol.StrictBackupJSON(raw, &request); err != nil {
+	if err := readSetupFrame(os.Stdin, &request); err != nil {
 		return err
 	}
-	if request.Recover && !request.Fenced {
-		return fmt.Errorf("recovery requires --fenced acknowledgement that the former writer is disabled")
+	if request.Recover {
+		timer.Reset(2 * defaultRecoveryTimeout)
 	}
-	if request.Schema != 1 {
-		return fmt.Errorf("unsupported setup protocol")
-	}
-	if !validSetupOperation(request) {
-		return fmt.Errorf("unsupported installation operation")
-	}
-	request.Policy, err = config.NormalizeWorker(request.Policy)
-	if err != nil {
+	if err := request.normalize(); err != nil {
 		return err
-	}
-	if err = config.PinnedWorkerImage(request.Image); err != nil {
-		return err
-	}
-	if request.Policy.Notifications.Signal != nil {
-		if err = config.PinnedWorkerImage(request.RelayImage); err != nil {
-			return err
-		}
 	}
 	home, err := deploysource.TrustedSourceHome()
 	if err != nil {
@@ -174,7 +168,7 @@ func WorkerSetupCoordinator() error {
 	if err != nil {
 		return err
 	}
-	if err = workerHostPreflight(home, request); err != nil {
+	if err = workerHostPreflight(home, layout, request); err != nil {
 		return err
 	}
 	root, err := safefs.Open(home)
@@ -183,8 +177,23 @@ func WorkerSetupCoordinator() error {
 	}
 	defer root.Close()
 	if request.Declaration != nil {
-		if err = checkDeclarativeSetupReservation(root, request.Declaration); err != nil {
+		if err = checkDeclarativeReservation(root, request.Recover, request.Declaration); err != nil {
 			return err
+		}
+	}
+	if request.Recover {
+		// A retained journal may already be partway through an authorized
+		// epoch transition. Fresh admission must precede even the setup lock.
+		file, statErr := root.Open(".local/state/deploy/backup-worker/setup.json", os.O_RDONLY|unix.O_NONBLOCK, 0)
+		if statErr == nil {
+			file.Close()
+		}
+		if errors.Is(statErr, os.ErrNotExist) {
+			if err := preflightRecoveredCatalog(layout.State, request.Policy.Storage.Path, WorkerInstallation{Policy: request.Policy}); err != nil {
+				return err
+			}
+		} else if statErr != nil {
+			return statErr
 		}
 	}
 	if err = root.Mkdir(".local/state/deploy/locks"); err != nil {
@@ -203,57 +212,50 @@ func WorkerSetupCoordinator() error {
 		return err
 	}
 	defer stateRoot.Close()
-	requestHash := workerSetupRequestHash(request)
+
+	h := setupHost{home: home, layout: layout, root: root, stateRoot: stateRoot}
+	return h.coordinate(request)
+}
+
+func (request *WorkerSetupRequest) normalize() error {
+	if request.Recover && !request.Fenced {
+		return fmt.Errorf("recovery requires --fenced acknowledgement that the former writer is disabled")
+	}
+	if request.Schema != 1 {
+		return fmt.Errorf("unsupported setup protocol")
+	}
+	if !validSetupOperation(*request) {
+		return fmt.Errorf("unsupported installation operation")
+	}
+	var err error
+	request.Policy, err = config.NormalizeWorker(request.Policy)
+	if err != nil {
+		return err
+	}
+	if err = config.PinnedWorkerImage(request.Image); err != nil {
+		return err
+	}
+	if request.Policy.Notifications.Signal != nil {
+		return config.PinnedWorkerImage(request.RelayImage)
+	}
+	return nil
+}
+
+// Both directories stay open under the setup lock through the final reply.
+type setupHost struct {
+	home            string
+	layout          InstallationPaths
+	root, stateRoot *safefs.Directory
+}
+
+func (h setupHost) coordinate(request WorkerSetupRequest) error {
 	var journal WorkerSetupJournal
-	err = stateRoot.ReadJSON("setup.json", &journal)
+	err := h.stateRoot.ReadJSON("setup.json", &journal)
+	resumingRecovery := request.Recover && err == nil
+	// Bind the original request before any pending transition adjusts it.
+	requestHash := setupJournalRequestHash(journal, request)
 	if errors.Is(err, os.ErrNotExist) {
-		if request.Declaration != nil && request.Declaration.Desired != nil && len(request.Declaration.Desired.Backup.RetireSources) != 0 {
-			return fmt.Errorf("source retirement requires an existing declared installation")
-		}
-		journal.Schema = 1
-		journal.ID, err = safefs.NewID("n")
-		if err != nil {
-			return err
-		}
-		journal.WorkerID, err = safefs.NewID("w")
-		if err != nil {
-			return err
-		}
-		journal.ArchiveID, err = safefs.NewID("a")
-		if err != nil {
-			return err
-		}
-		if request.Recover {
-			recoveredState, e := openInstalledBackupState(home, false)
-			if e != nil {
-				return e
-			}
-			var mode string
-			var control ArchiveControl
-			e = recoveredState.get("mode", &mode)
-			if e == nil {
-				e = recoveredState.get("recovered_control", &control)
-			}
-			recoveredState.Close()
-			if e != nil || mode != "recovery" {
-				return fmt.Errorf("setup --recover needs a previously reconstructed read-mode catalog")
-			}
-			journal.ArchiveID = control.ArchiveID
-			journal.StateInitialized = true
-		}
-		journal.RequestHash = requestHash
-		journal.Declaration = request.Declaration
-		if request.Policy.Storage.Mode == "home" {
-			journal.HomeFilesystem, err = homeArchiveFilesystem(request.Policy.Storage.Path)
-			if err != nil {
-				return err
-			}
-		}
-		journal.Stage = "started"
-		journal.SourceEnrollments = map[string]deploysource.SourceEnrollmentResult{}
-		journal.Files = map[string]setupFileChange{}
-		journal.OwnedFiles = map[string]string{}
-		if err = stateRoot.WriteJSON("setup.json", journal, false); err != nil {
+		if err := h.start(&journal, request, requestHash); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -261,16 +263,19 @@ func WorkerSetupCoordinator() error {
 	} else if (journal.Schema != 1 || journal.Shared != nil) && (journal.Schema != 2 || journal.Shared == nil) {
 		return fmt.Errorf("unsupported setup journal")
 	}
-	if pending, e := inspectSetupAdoption(root, journal); e != nil {
+	if request.Recover && journal.RequestHash != requestHash {
+		return fmt.Errorf("recovery cannot replace an existing setup request; retry the original recovery declaration")
+	}
+	if pending, e := inspectSetupAdoption(h.root, journal); e != nil {
 		return e
 	} else if pending {
-		result, e := adoptWorkerSetupLocked(context.Background(), root, home, request, nil)
+		result, e := adoptWorkerSetupLocked(context.Background(), h.root, h.home, request, nil)
 		if e != nil {
 			return e
 		}
 		return SendSetupFrame(result)
 	}
-	if err = verifyNotificationScopeHistory(root, journal); err != nil {
+	if err = verifyNotificationScopeHistory(h.root, journal); err != nil {
 		return err
 	}
 	if err = checkSharedPolicyUpdate(journal); err != nil {
@@ -283,7 +288,7 @@ func WorkerSetupCoordinator() error {
 		return err
 	}
 	if request.Operation == "reserve" {
-		if handled, e := inspectCoordinatedNotificationReservation(root, stateRoot, journal, request); handled || e != nil {
+		if handled, e := inspectCoordinatedNotificationReservation(h.root, h.stateRoot, journal, request); handled || e != nil {
 			if e != nil {
 				return e
 			}
@@ -293,63 +298,9 @@ func WorkerSetupCoordinator() error {
 	if journal.NotificationScope != nil {
 		return fmt.Errorf("notification policy migration is pending; resume notification-worker with the exact YAML")
 	}
-	if err = checkSetupProducerReservation(stateRoot, &journal); err != nil {
+
+	if err := h.checkTransition(&journal, &request); err != nil {
 		return err
-	}
-	if err = checkSetupSourceRetirement(root, journal, &request); err != nil {
-		return err
-	}
-	if err = checkSetupSourceExpansion(root, journal, &request); err != nil {
-		return err
-	}
-	if err = checkSetupTelegramRotation(journal, &request, false); err != nil {
-		return err
-	}
-	if journal.Declaration != nil && request.Declaration == nil {
-		return fmt.Errorf("declarative installation requires its retained YAML coordinator")
-	}
-	if request.Declaration != nil {
-		if journal.Stage == "uninstalled" {
-			return fmt.Errorf("retained backup installation is uninstalled; explicit reenrollment is required")
-		}
-		var lifecycle workerLifecycleJournal
-		if e := stateRoot.ReadJSON("lifecycle.json", &lifecycle); e == nil {
-			if lifecycle.Stage != "complete" || lifecycle.Operation == "uninstall" {
-				return fmt.Errorf("finish the retained backup lifecycle before applying YAML")
-			}
-		} else if !errors.Is(e, os.ErrNotExist) {
-			return e
-		}
-		if journal.Declaration == nil {
-			return fmt.Errorf("existing backup installation requires explicit declarative adoption")
-		}
-		if journal.Stage == "complete" && journal.StateInitialized {
-			if journal.Activity != nil && journal.SourceExpansion == nil && journal.SourceRetirement == nil {
-				observed, e := inspectSetupLocked(context.Background(), root, home)
-				if e != nil {
-					return e
-				}
-				if !journal.Activity.Complete || journal.Activity.Disabled || (observed.Stage != "complete" && observed.Stage != "helper_upgrade_pending") {
-					return fmt.Errorf("finish or re-enable the declared backup activity before setup")
-				}
-			}
-			if err = requireSettledDeclaredActivation(home); err != nil {
-				return err
-			}
-		}
-		// A completed fresh shared connection may precede this exact setup retry.
-		// Capture its report ownership before checking the pending-only fence.
-		if journal.Stage == "complete" && !journal.Updating && !journal.RecoveryNeeded {
-			if err = prepareSharedWorkerSetup(home, root, stateRoot, &journal, "setup"); err != nil {
-				return err
-			}
-		}
-		if journal.Updating && journal.PreviousDeclaration == nil {
-			return fmt.Errorf("declarative update lost its predecessor authority")
-		}
-		if err = requireWorkerSetupOwnership(home, &journal); err != nil {
-			return err
-		}
 	}
 	if request.Operation == "apply" {
 		request.Operation = "setup"
@@ -357,91 +308,230 @@ func WorkerSetupCoordinator() error {
 			request.Operation = "update"
 		}
 	}
-	if request.Policy.Storage.Mode == "home" {
-		filesystem, pinErr := homeArchiveFilesystem(request.Policy.Storage.Path)
-		if pinErr != nil || journal.HomeFilesystem == "" || filesystem != journal.HomeFilesystem {
-			return fmt.Errorf("home archive filesystem differs from the pinned setup; reconciliation required")
-		}
-		if journal.Stage == "complete" {
-			archive, openErr := openBackupArchive(request.Policy.Storage.Path)
-			if openErr != nil {
-				return fmt.Errorf("completed home archive is unavailable; recovery required")
-			}
-			matches := archive.identity.ID == journal.ArchiveID && archive.identity.WriterID == journal.WorkerID && archive.identity.FilesystemID == journal.HomeFilesystem
-			archive.Close()
-			if !matches {
-				return fmt.Errorf("completed home archive identity changed; recovery required")
-			}
-		}
-	}
-	if err = prepareSharedWorkerSetup(home, root, stateRoot, &journal, request.Operation); err != nil {
+
+	if err := checkSetupHomeArchive(journal, request.Policy.Storage); err != nil {
 		return err
 	}
-	if err = requireWorkerSetupOwnership(home, &journal); err != nil {
+	if err = prepareSharedWorkerSetup(h.home, h.root, h.stateRoot, &journal, request.Operation); err != nil {
+		return err
+	}
+	if err = requireWorkerSetupOwnership(h.home, &journal); err != nil {
 		return err
 	}
 	if journal.RecoveryNeeded {
-		if err = recoverWorkerSetupLocked(home, root, stateRoot, &journal); err != nil {
+		if err = recoverWorkerSetupLocked(h.home, h.root, h.stateRoot, &journal); err != nil {
 			return err
 		}
 	}
-	if request.Operation == "update" && journal.Stage == "complete" && journal.RequestHash != requestHash {
-		if err = beginWorkerSetupUpdate(root, stateRoot, &journal, request); err != nil {
+	if request.Operation == "update" && journal.RequestHash != requestHash {
+		if journal.PreviousRequestHash == requestHash && journal.EndpointInspectionOnly {
+			if err = abandonUnpublishedEndpointInspection(h.root, h.stateRoot, &journal, request); err != nil {
+				return err
+			}
+		}
+		if journal.Stage == "complete" && journal.RequestHash != requestHash {
+			if err = beginWorkerSetupUpdate(h.root, h.stateRoot, &journal, request); err != nil {
+				return err
+			}
+		}
+	}
+
+	if request.Operation == "reserve" {
+		response, err := h.reservation(&journal, request, requestHash)
+		if err != nil {
 			return err
 		}
-	}
-	if request.Operation == "reserve" && journal.RequestHash != requestHash {
-		reservation, e := inspectSetupUpdateReservation(root, stateRoot, &journal, request)
-		if e != nil {
-			return e
-		}
-		return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "reserved", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Producer: &reservation, PolicyUpdateRequired: true})
-	}
-	if request.Operation == "reserve" && journal.Updating {
-		reservation, e := inspectPendingSetupUpdateReservation(root, stateRoot, &journal, request)
-		if e != nil {
-			return e
-		}
-		return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "reserved", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Producer: &reservation, PolicyUpdateRequired: true})
+		return SendSetupFrame(response)
 	}
 	if journal.RequestHash != requestHash {
 		return fmt.Errorf("installation policy differs from its setup journal; use explicit update/reconciliation before changing it")
 	}
-	if request.Operation == "reserve" {
-		reservation, err := reserveSetupProducer(stateRoot, &journal)
-		if err != nil {
-			return err
-		}
-		return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "reserved", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Producer: &reservation, PolicyUpdateRequired: journal.SourceRetirement != nil})
-	}
 	if request.Policy.Notifications.Mode == "shared" && (journal.Producer == nil || journal.Producer.Validate(journal.WorkerID) != nil) {
 		return fmt.Errorf("reserve the real backup producer before shared installation")
 	}
-	if journal.Stage == "complete" && journal.SourceRetirement != nil {
-		return finishSourceRetirementExchange(home, root, stateRoot, &journal)
-	}
 	if journal.Stage == "complete" {
-		if err = verifySetupSourceKeys(root, journal); err != nil {
+		if journal.SourceRetirement != nil {
+			return finishSourceRetirementExchange(h.home, h.root, h.stateRoot, &journal)
+		}
+
+		if err = verifySetupSourceKeys(h.root, journal); err != nil {
 			return err
 		}
 		for path, hash := range journal.OwnedFiles {
-			body, err := readBackupOwnedFile(root, path, 8<<20)
+			body, err := readBackupOwnedFile(h.root, path, 8<<20)
 			if err != nil || fmt.Sprintf("%x", sha256.Sum256(body)) != hash {
 				return fmt.Errorf("installed worker file drift requires reconciliation: %s", path)
 			}
 		}
 		return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "complete", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Unchanged: true})
 	}
-	if journal.Stage == "installing" {
-		if err = rollbackWorkerFiles(root, &journal); err != nil {
-			return err
+
+	return h.prepare(&journal, request, resumingRecovery)
+}
+
+func (h setupHost) start(journal *WorkerSetupJournal, request WorkerSetupRequest, requestHash string) error {
+	var err error
+	if request.Declaration != nil && request.Declaration.Desired != nil && len(request.Declaration.Desired.Backup.RetireSources) != 0 {
+		return fmt.Errorf("source retirement requires an existing declared installation")
+	}
+	journal.Schema = 1
+	journal.ID, err = safefs.NewID("n")
+	if err != nil {
+		return err
+	}
+	journal.WorkerID, err = safefs.NewID("w")
+	if err != nil {
+		return err
+	}
+	journal.ArchiveID, err = safefs.NewID("a")
+	if err != nil {
+		return err
+	}
+	if request.Recover {
+		recoveredState, e := openBackupState(h.layout.State, false)
+		if e != nil {
+			return e
 		}
-		journal.Stage = "prepared"
-		if err = stateRoot.WriteJSON("setup.json", journal, true); err != nil {
+		var mode string
+		var control ArchiveControl
+		e = recoveredState.get("mode", &mode)
+		if e == nil {
+			e = recoveredState.get("recovered_control", &control)
+		}
+		recoveredState.Close()
+		if e != nil || mode != "recovery" {
+			return fmt.Errorf("setup --recover needs a previously reconstructed read-mode catalog")
+		}
+		journal.ArchiveID = control.ArchiveID
+		journal.StateInitialized = true
+	}
+	journal.RequestHash = requestHash
+	journal.Declaration = request.Declaration
+	if request.Policy.Storage.Mode == "home" {
+		journal.HomeFilesystem, err = homeArchiveFilesystem(request.Policy.Storage.Path)
+		if err != nil {
 			return err
 		}
 	}
-	keys, err := safefs.EnsureOwnedDirectory(layout.Keys())
+	journal.Stage = "started"
+	journal.SourceEnrollments = map[string]deploysource.SourceEnrollmentResult{}
+	journal.Files = map[string]setupFileChange{}
+	journal.OwnedFiles = map[string]string{}
+
+	return h.stateRoot.WriteJSON("setup.json", *journal, false)
+}
+
+func (h setupHost) checkTransition(journal *WorkerSetupJournal, request *WorkerSetupRequest) error {
+	if err := checkSetupProducerReservation(h.stateRoot, journal); err != nil {
+		return err
+	}
+	if err := checkSetupSourceRetirement(h.root, *journal, request); err != nil {
+		return err
+	}
+	if err := checkSetupSourceExpansion(h.root, *journal, request); err != nil {
+		return err
+	}
+	if err := checkSetupTelegramRotation(*journal, request, false); err != nil {
+		return err
+	}
+	if journal.Declaration != nil && request.Declaration == nil {
+		return fmt.Errorf("declarative installation requires its retained YAML coordinator")
+	}
+	if request.Declaration == nil {
+		return nil
+	}
+	if journal.Stage == "uninstalled" {
+		return fmt.Errorf("retained backup installation is uninstalled; explicit reenrollment is required")
+	}
+	var lifecycle workerLifecycleJournal
+	if e := h.stateRoot.ReadJSON("lifecycle.json", &lifecycle); e == nil {
+		if lifecycle.Stage != "complete" || lifecycle.Operation == "uninstall" {
+			return fmt.Errorf("finish the retained backup lifecycle before applying YAML")
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	if journal.Declaration == nil {
+		return fmt.Errorf("existing backup installation requires explicit declarative adoption")
+	}
+	if journal.Stage == "complete" && journal.StateInitialized {
+		if journal.Activity != nil && journal.SourceExpansion == nil && journal.SourceRetirement == nil {
+			observed, e := inspectSetupLocked(context.Background(), h.root, h.home)
+			if e != nil {
+				return e
+			}
+			if !journal.Activity.Complete || journal.Activity.Disabled || (observed.Stage != "complete" && observed.Stage != "helper_upgrade_pending") {
+				return fmt.Errorf("finish or re-enable the declared backup activity before setup")
+			}
+		}
+		if err := requireSettledDeclaredActivation(h.home); err != nil {
+			return err
+		}
+	}
+	// A completed fresh shared connection may precede this exact setup retry.
+	// Capture its report ownership before checking the pending-only fence.
+	if journal.Stage == "complete" && !journal.Updating && !journal.RecoveryNeeded {
+		if err := prepareSharedWorkerSetup(h.home, h.root, h.stateRoot, journal, "setup"); err != nil {
+			return err
+		}
+	}
+	if journal.Updating && journal.PreviousDeclaration == nil {
+		return fmt.Errorf("declarative update lost its predecessor authority")
+	}
+	return requireWorkerSetupOwnership(h.home, journal)
+}
+
+func checkSetupHomeArchive(journal WorkerSetupJournal, storage config.WorkerStorage) error {
+	if storage.Mode != "home" {
+		return nil
+	}
+	filesystem, pinErr := homeArchiveFilesystem(storage.Path)
+	if pinErr != nil || journal.HomeFilesystem == "" || filesystem != journal.HomeFilesystem {
+		return fmt.Errorf("home archive filesystem differs from the pinned setup; reconciliation required")
+	}
+	if journal.Stage == "complete" {
+		archive, openErr := openBackupArchive(storage.Path)
+		if openErr != nil {
+			return fmt.Errorf("completed home archive is unavailable; recovery required")
+		}
+		matches := archive.identity.ID == journal.ArchiveID && archive.identity.WriterID == journal.WorkerID && archive.identity.FilesystemID == journal.HomeFilesystem
+		archive.Close()
+		if !matches {
+			return fmt.Errorf("completed home archive identity changed; recovery required")
+		}
+	}
+
+	return nil
+}
+
+func (h setupHost) prepare(journal *WorkerSetupJournal, request WorkerSetupRequest, resumingRecovery bool) error {
+	if journal.Stage == "installing" {
+		if err := rollbackWorkerFiles(h.root, journal); err != nil {
+			return err
+		}
+		journal.Stage = "prepared"
+		if err := h.stateRoot.WriteJSON("setup.json", *journal, true); err != nil {
+			return err
+		}
+	}
+	// A pending installation can block ordinary state reads until rollback
+	// clears its gate. Recheck before returning any keys for enrollment.
+	if resumingRecovery {
+		candidate := WorkerInstallation{WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Policy: request.Policy}
+		// Before all source receipts are durable there cannot be a legitimate
+		// takeover intent. Only a complete installation can supply its hash.
+		if len(journal.SourceEnrollments) == len(request.Sources) {
+			var err error
+			candidate, err = setupInstallation(h.layout, journal, request)
+			if err != nil {
+				return err
+			}
+		}
+		if err := preflightRecoveredCatalog(h.layout.State, request.Policy.Storage.Path, candidate); err != nil {
+			return err
+		}
+	}
+	keys, err := safefs.EnsureOwnedDirectory(h.layout.Keys())
 	if err != nil {
 		return err
 	}
@@ -451,20 +541,20 @@ func WorkerSetupCoordinator() error {
 		if !config.ValidInventoryName(source.Alias) || source.User == "root" || !config.ValidInventoryName(source.User) || source.Host == "" || strings.ContainsAny(source.Host, " \r\n\t") || strings.HasPrefix(source.Host, "-") || source.Port < 1 || source.Port > 65535 || len(source.KnownHosts) > 16384 {
 			return fmt.Errorf("invalid setup source")
 		}
-		publicKeys[source.Alias], err = setupSourceKey(home, keys, stateRoot, &journal, source.Alias)
+		publicKeys[source.Alias], err = setupSourceKey(h.home, keys, h.stateRoot, journal, source.Alias)
 		if err != nil {
 			return err
 		}
-		if err = stageWorkerTrust(home, root, stateRoot, &journal, source.Alias, []byte(source.KnownHosts)); err != nil {
+		if err := stageWorkerTrust(h.home, h.root, h.stateRoot, journal, source.Alias, []byte(source.KnownHosts)); err != nil {
 			return err
 		}
 	}
 	if request.Declaration != nil && request.Declaration.Paths != nil {
-		if err = requireBackupManagerLayout(context.Background(), layout, cutoverCommand); err != nil {
+		if err := requireBackupManagerLayout(context.Background(), h.layout, cutoverCommand); err != nil {
 			return err
 		}
 	}
-	storageBase, err := workerStorageBase(home, request.Policy.Storage, layout)
+	storageBase, err := workerStorageBase(h.home, request.Policy.Storage, h.layout)
 	if err != nil {
 		return err
 	}
@@ -490,23 +580,26 @@ func WorkerSetupCoordinator() error {
 		return err
 	}
 	defer archive.Close()
-	if request.Policy.Storage.Mode == "home" && archive.identity.FilesystemID != journal.HomeFilesystem {
+	// Explicit takeover validates the retained checkpoint and records the new
+	// filesystem in claimRecoveredWriter; a copied archive still has the old ID.
+	if !request.Recover && request.Policy.Storage.Mode == "home" && archive.identity.FilesystemID != journal.HomeFilesystem {
 		return fmt.Errorf("home archive filesystem changed during preparation")
 	}
 	journal.Stage = "prepared"
-	if err = stateRoot.WriteJSON("setup.json", journal, true); err != nil {
+	if err := h.stateRoot.WriteJSON("setup.json", *journal, true); err != nil {
 		return err
 	}
-	if err = SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "prepared", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, PublicKeys: publicKeys, ReadOnlySources: readOnlySetupSources(journal)}); err != nil {
+	if err := SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "prepared", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, PublicKeys: publicKeys, ReadOnlySources: readOnlySetupSources(*journal)}); err != nil {
 		return err
 	}
+
+	return h.exchange(journal, request, archive, publicKeys)
+}
+
+func (h setupHost) exchange(journal *WorkerSetupJournal, request WorkerSetupRequest, archive *backupArchive, publicKeys map[string]string) error {
 	for {
-		raw, err = protocol.ReadBackupFrame(os.Stdin)
-		if err != nil {
-			return err
-		}
 		var step WorkerSetupStep
-		if err = protocol.StrictBackupJSON(raw, &step); err != nil {
+		if err := readSetupFrame(os.Stdin, &step); err != nil {
 			return err
 		}
 		if len(step.RetiredSources) != 0 {
@@ -521,18 +614,18 @@ func WorkerSetupCoordinator() error {
 			if err != nil || ssh.FingerprintSHA256(public) != step.Enrollment.Fingerprint {
 				return fmt.Errorf("source enrolled a different key")
 			}
-			if err = recordSetupSourceEnrollment(stateRoot, &journal, step.Alias, *step.Enrollment); err != nil {
+			if err := recordSetupSourceEnrollment(h.stateRoot, journal, step.Alias, *step.Enrollment); err != nil {
 				return err
 			}
-			if err = SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "source-recorded"}); err != nil {
+			if err := SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "source-recorded"}); err != nil {
 				return err
 			}
 		case "finish":
-			if err = finishWorkerSetup(home, root, stateRoot, &journal, request, archive); err != nil {
+			if err := finishWorkerSetup(h.home, h.root, h.stateRoot, journal, request, archive); err != nil {
 				return err
 			}
 			if journal.SourceRetirement != nil {
-				return finishSourceRetirementExchange(home, root, stateRoot, &journal)
+				return finishSourceRetirementExchange(h.home, h.root, h.stateRoot, journal)
 			}
 			return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "complete", WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID})
 		default:
@@ -541,11 +634,7 @@ func WorkerSetupCoordinator() error {
 	}
 }
 
-func workerHostPreflight(home string, request WorkerSetupRequest) error {
-	layout, err := declarationPaths(home, request.Declaration)
-	if err != nil {
-		return err
-	}
+func workerHostPreflight(home string, layout InstallationPaths, request WorkerSetupRequest) error {
 	// Changing reporting mode is a separate ownership migration. A policy edit
 	// must not discard pending events or install a second sender.
 	installed := layout.Runtime
@@ -577,6 +666,9 @@ func workerHostPreflight(home string, request WorkerSetupRequest) error {
 	}
 	if _, err = process.Output(exec.Command("systemctl", "--user", "show-environment"), 5*time.Second); err != nil {
 		return fmt.Errorf("rootless user systemd manager is unavailable")
+	}
+	if err := checkRootlessPrerequisites(); err != nil {
+		return err
 	}
 	storageBase, err := workerStorageBase(home, request.Policy.Storage, layout)
 	if err != nil {
@@ -755,6 +847,26 @@ type workerSetupHostTools struct {
 	generator     string
 }
 
+func setupInstallation(layout InstallationPaths, journal *WorkerSetupJournal, request WorkerSetupRequest) (WorkerInstallation, error) {
+	c := WorkerInstallation{Image: request.Image, RelayImage: request.RelayImage, Schema: 1, WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Policy: request.Policy, Qualification: map[string]bool{}}
+	if request.Declaration != nil {
+		c.Paths = request.Declaration.Paths
+	}
+	for _, source := range request.Sources {
+		enrolled, ok := journal.SourceEnrollments[source.Alias]
+		if !ok {
+			return c, fmt.Errorf("source enrollment not recorded: %s", source.Alias)
+		}
+		c.Sources = append(c.Sources, deploysource.WorkerSource{Alias: source.Alias, Host: source.Host, User: source.User, Port: source.Port, KeyFile: filepath.Join(layout.Keys(), source.Alias+".key"), KnownHosts: filepath.Join(layout.Keys(), source.Alias+".known_hosts"), SourceID: enrolled.SourceID})
+	}
+	if len(c.Sources) != len(c.Policy.Sources) {
+		return c, fmt.Errorf("source set differs from policy")
+	}
+	body, _ := json.Marshal(c)
+	c.ConfigHash = fmt.Sprintf("%x", sha256.Sum256(body))
+	return c, nil
+}
+
 func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, journal *WorkerSetupJournal, request WorkerSetupRequest, archive *backupArchive, tools workerSetupHostTools) error {
 	if err := checkSetupTelegramRotation(*journal, &request, false); err != nil {
 		return err
@@ -772,22 +884,10 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 	if err != nil {
 		return err
 	}
-	c := WorkerInstallation{Image: request.Image, RelayImage: request.RelayImage, Schema: 1, WorkerID: journal.WorkerID, ArchiveID: journal.ArchiveID, Policy: request.Policy, Qualification: map[string]bool{}}
-	if request.Declaration != nil {
-		c.Paths = request.Declaration.Paths
+	c, err := setupInstallation(layout, journal, request)
+	if err != nil {
+		return err
 	}
-	for _, source := range request.Sources {
-		enrolled, ok := journal.SourceEnrollments[source.Alias]
-		if !ok {
-			return fmt.Errorf("source enrollment not recorded: %s", source.Alias)
-		}
-		c.Sources = append(c.Sources, deploysource.WorkerSource{Alias: source.Alias, Host: source.Host, User: source.User, Port: source.Port, KeyFile: filepath.Join(layout.Keys(), source.Alias+".key"), KnownHosts: filepath.Join(layout.Keys(), source.Alias+".known_hosts"), SourceID: enrolled.SourceID})
-	}
-	if len(c.Sources) != len(c.Policy.Sources) {
-		return fmt.Errorf("source set differs from policy")
-	}
-	body, _ := json.Marshal(c)
-	c.ConfigHash = fmt.Sprintf("%x", sha256.Sum256(body))
 	for _, source := range c.Sources {
 		source.KnownHosts = filepath.Join(home, stagedWorkerTrustPath(journal.ID, source.Alias))
 		if err := tools.qualifySource(source, c.Policy.Timeouts); err != nil {
@@ -801,8 +901,8 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 		}
 		// Exact, preloaded images must work without a reachable registry. The
 		// self-test below still verifies the image and its embedded helper.
-		if _, err := process.LimitedOutput(exec.Command("podman", "pull", "--policy=missing", "--quiet", image), 15*time.Minute, 64<<10); err != nil {
-			return fmt.Errorf("pinned runtime image pull failed")
+		if err := ensurePinnedRuntimeImage(image); err != nil {
+			return err
 		}
 	}
 	// A nonzero mapped UID permits nested user namespaces without SETFCAP.
@@ -972,7 +1072,7 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 	err = state.get("control", &control)
 	if err == sql.ErrNoRows {
 		control = ArchiveControl{ReportingDisabled: c.Policy.Notifications.Mode == "disabled", SharedRequired: c.Policy.Notifications.Mode == "shared", Schema: 1, ArchiveID: c.ArchiveID, WriterID: c.WorkerID, Epoch: archive.identity.Epoch, Revision: 1, ConfigHash: c.ConfigHash, Instances: map[string]ExpectedInstance{}, RetiredSources: map[string]string{}, Pins: map[string]string{}, Retention: c.Policy.Retention}
-		if err = state.put("control", control); err != nil {
+		if err = state.putControl(control); err != nil {
 			return err
 		}
 		if err = state.put("mode", "writer"); err != nil {
@@ -992,8 +1092,8 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 			}
 		}
 	}
-	if control.ReportingDisabled != (c.Policy.Notifications.Mode == "disabled") || control.SharedRequired != (c.Policy.Notifications.Mode == "shared") {
-		return fmt.Errorf("reporting policy differs from retained archive control")
+	if err := checkRecoveryReporting(control, c.Policy.Notifications.Mode); err != nil {
+		return err
 	}
 	// A crash after creating control but before mode is a journal-owned bootstrap.
 	var mode string
@@ -1065,7 +1165,7 @@ func finishWorkerSetupUsing(home string, root, stateRoot *safefs.Directory, jour
 	if err = checkSetupTelegramRotation(*journal, &request, false); err != nil {
 		return err
 	}
-	if err = commitWorkerSetupJournal(stateRoot, journal); err != nil {
+	if err = commitWorkerSetupRequest(stateRoot, journal, request); err != nil {
 		return err
 	}
 	success = true

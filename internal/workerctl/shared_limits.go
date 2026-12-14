@@ -4,27 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+
 	"github.com/dryaf/deploy/internal/backup"
 	"github.com/dryaf/deploy/internal/config"
 	"github.com/dryaf/deploy/internal/notification/install"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/worker"
 	"github.com/dryaf/deploy/internal/safefs"
-	"os"
-	"path/filepath"
-	"reflect"
 )
 
-func defaultSharedLimits() notificationRemappingLifecycle {
-	l := defaultNotificationRemapping()
-	l.migrate = install.MigrateEnrolledLimits
-	l.scope = backup.ReconcileVerificationLimitsScope
-	l.scopeReview = backup.InspectSetupPolicy
-	return l
-}
-func sharedLimitsJournal(j OperationJournal) bool {
-	return j.Pins.Action == "apply" && len(j.Children) == 1 && (j.Children[0].Name == "notification-shared-report-route" || j.Children[0].Name == "notification-shared-derived-freshness" || j.Children[0].Name == "notification-shared-command-activity" || j.Children[0].Name == "notification-shared-command-policy" || j.Children[0].Name == "notification-shared-commands" || j.Children[0].Name == "notification-shared-limits" || j.Children[0].Name == "notification-shared-freshness" || j.Children[0].Name == "notification-shared-routes" || j.Children[0].Name == "notification-shared-producer" || j.Children[0].Name == "notification-shared-providers")
-}
 func sharedLimitsPredecessor(d *safefs.Directory, current OperationJournal) (OperationJournal, error) {
 	var prior OperationJournal
 	if validateOperationJournal(current) != nil || !sharedLimitsJournal(current) {
@@ -66,7 +58,8 @@ func readSharedLimitsIntent(d *safefs.Directory, current OperationJournal) (noti
 	if err = validateSharedLimitsIntent(v); err != nil {
 		return v, err
 	}
-	if (v.Version != sharedPolicyVersion(sharedPolicyKind(current)) && !(sharedPolicyKind(current) == "freshness" && v.Version == 3) && !(sharedPolicyKind(current) == "producer" && v.Version == 6) && !(sharedPolicyKind(current) == "report-route" && v.Version == 13)) || v.Operation != current.Children[0].Operation || v.DesiredHash != current.Pins.DesiredHash || v.Before.BinaryHash != current.Pins.Artifacts["helper"] || protocol.Hash(v.Before) != prior.Children[0].Receipt {
+	policy, ok := sharedPolicyForVersion(v.Version)
+	if !ok || policy.name() != current.Children[0].Name || v.Operation != current.Children[0].Operation || v.DesiredHash != current.Pins.DesiredHash || v.Before.BinaryHash != current.Pins.Artifacts["helper"] || protocol.Hash(v.Before) != prior.Children[0].Receipt {
 		return v, fmt.Errorf("shared limits intent changed")
 	}
 	raw, err := readPrivateGeneratedInput(filepath.Join(d.File().Name(), "shared-limits-"+v.Operation+"-runtime.json"), len(v.AfterRuntime))
@@ -87,66 +80,6 @@ func verifySharedLimitsReceipt(d *safefs.Directory, j OperationJournal, m instal
 		return err
 	}
 	return verifyMappingScope(d, j, inspect)
-}
-func sharedPolicyKind(j OperationJournal) string {
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-report-route" {
-		return "report-route"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-derived-freshness" {
-		return "derived-freshness"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-command-activity" {
-		return "command-activity"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-command-policy" {
-		return "command-policy"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-commands" {
-		return "commands"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-providers" {
-		return "providers"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-producer" {
-		return "producer"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-routes" {
-		return "routes"
-	}
-	if sharedLimitsJournal(j) && j.Children[0].Name == "notification-shared-freshness" {
-		return "freshness"
-	}
-	return ""
-}
-func sharedPolicyVersion(kind string) int {
-	if kind == "report-route" {
-		return 12
-	}
-	if kind == "derived-freshness" {
-		return 11
-	}
-	if kind == "command-activity" {
-		return 10
-	}
-	if kind == "command-policy" {
-		return 9
-	}
-	if kind == "commands" {
-		return 8
-	}
-	if kind == "providers" {
-		return 7
-	}
-	if kind == "producer" {
-		return 5
-	}
-	if kind == "routes" {
-		return 4
-	}
-	if kind == "freshness" {
-		return 2
-	}
-	return 1
 }
 func validateSharedLimitsPolicy(before, after config.DesiredWorkers, oldScope string) error {
 	return validateSharedPolicy(before, after, oldScope, "")
@@ -212,31 +145,10 @@ func validateSharedPolicy(before, after config.DesiredWorkers, oldScope, kind st
 	}
 	return nil
 }
-func reconcileSharedFreshness(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-	return reconcileSharedPolicy(ctx, r, paths, helper, l, "freshness")
-}
-func reconcileSharedRoutes(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-	return reconcileSharedPolicy(ctx, r, paths, helper, l, "routes")
-}
-func defaultSharedRoutes() notificationRemappingLifecycle {
-	l := defaultSharedLimits()
-	l.migrate = install.MigrateEnrolledRoutes
-	l.scope = backup.ReconcileVerificationRoutesScope
-	return l
-}
-func defaultSharedFreshness() notificationRemappingLifecycle {
-	l := defaultSharedLimits()
-	l.migrate = install.MigrateEnrolledFreshness
-	l.scope = backup.ReconcileVerificationFreshnessScope
-	return l
-}
 
 // Shared limits use a domain transaction and a backup scope transaction. Both receipts must complete before qualification or
 // delivery can consume the new YAML policy.
-func reconcileSharedLimits(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-	return reconcileSharedPolicy(ctx, r, paths, helper, l, "")
-}
-func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, l notificationRemappingLifecycle, kind string) (ControlResult, bool, error) {
+func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, override *notificationRemappingLifecycle, kinds ...string) (ControlResult, bool, error) {
 	result := ControlResult{Version: 1}
 	d, err := safefs.Open(paths.Control)
 	if errors.Is(err, os.ErrNotExist) {
@@ -255,7 +167,8 @@ func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths Resolved
 	if err = validateOperationJournal(current); err != nil {
 		return result, true, err
 	}
-	retry := sharedLimitsJournal(current) && sharedPolicyKind(current) == kind && current.Pins.DesiredHash == r.DesiredHash
+	policy, shared := journalSharedPolicy(current)
+	retry := shared && current.Pins.DesiredHash == r.DesiredHash && slices.Contains(kinds, policy.kind)
 	if !retry && (admittedCommandHistory(current) || !enrolledNotificationJournal(current) || current.Pins.DesiredHash == r.DesiredHash) {
 		return result, false, nil
 	}
@@ -270,41 +183,23 @@ func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths Resolved
 	if err != nil {
 		return result, true, err
 	}
-	same := before.Notification == nil || r.Desired.Notification == nil
-	if !same {
-		if kind == "report-route" {
-			same = before.Backup == nil || r.Desired.Backup == nil || before.Backup.Notifications.Route == r.Desired.Backup.Notifications.Route
-		} else if kind == "derived-freshness" {
-			same = before.Backup == nil || r.Desired.Backup == nil || before.Backup.Freshness == r.Desired.Backup.Freshness
-		} else if kind == "command-activity" {
-			same = before.Notification.Commands.Enabled == r.Desired.Notification.Commands.Enabled
-		} else if kind == "command-policy" {
-			same = !before.Notification.Commands.Enabled || !r.Desired.Notification.Commands.Enabled || reflect.DeepEqual(before.Notification.Commands, r.Desired.Notification.Commands)
-		} else if kind == "commands" {
-			same = before.Notification.Commands.Enabled || !r.Desired.Notification.Commands.Enabled
-		} else if kind == "providers" {
-			same = reflect.DeepEqual(before.Notification.Providers, r.Desired.Notification.Providers)
-		} else if kind == "routes" {
-			same = reflect.DeepEqual(before.Notification.Routes, r.Desired.Notification.Routes)
-		} else if kind == "freshness" || kind == "producer" {
-			same = reflect.DeepEqual(before.Notification.Producers, r.Desired.Notification.Producers)
-		} else {
-			same = before.Notification.Limits == r.Desired.Notification.Limits
+	// A retry uses the exact recorded policy even if a different change
+	// would take precedence for a new request.
+	if !retry {
+		var selected bool
+		policy, selected, err = selectSharedPolicy(paths.State, before, r.Desired, kinds)
+		if err != nil {
+			return result, true, err
 		}
-	}
-	if !retry && same {
-		return result, false, nil
-	}
-	if !retry && kind == "command-activity" && !before.Notification.Commands.Enabled {
-		retained, e := worker.VerificationCommandsRetained(paths.State)
-		if e != nil {
-			return result, true, e
-		}
-		if !retained {
+		if !selected {
 			return result, false, nil
 		}
 	}
-
+	kind := policy.kind
+	l := policy.lifecycle()
+	if override != nil {
+		l = *override
+	}
 	if !prior.Complete || !enrolledNotificationJournal(prior) || prior.Pins.DesiredScope != 1 || r.DesiredScope != 1 || prior.Pins.UID != r.Facts.UID || prior.Pins.Home != r.Facts.Home || prior.Pins.Worker != r.Worker || prior.Pins.Artifacts["helper"] != r.HelperSHA256 || prior.Pins.Installations["notification-worker"] != paths.Installation || prior.Pins.Installations["state"] != paths.State || prior.Pins.Installations["runtime"] != paths.Runtime {
 		return result, true, fmt.Errorf("later shared limits require unchanged enrolled verification authority; production policy requires a separate migration")
 	}
@@ -355,15 +250,9 @@ func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths Resolved
 	if err != nil {
 		return result, true, err
 	}
-	version := sharedPolicyVersion(kind)
-	if kind == "report-route" && string(raw) == string(after) {
-		version = 13
-	}
-	if (kind == "freshness" || kind == "producer") && string(raw) == string(after) {
-		version = 3
-		if kind == "producer" {
-			version = 6
-		}
+	version := policy.version
+	if policy.noop != 0 && string(raw) == string(after) {
+		version = policy.noop
 	}
 	if l.nativeResume != nil {
 		nativeRequest := r
@@ -421,30 +310,8 @@ func reconcileSharedPolicy(ctx context.Context, r ControlRequest, paths Resolved
 		if e != nil {
 			return result, true, e
 		}
-		preflight := worker.PreflightEnrolledLimits
-		if kind == "command-activity" {
-			preflight = worker.PreflightEnrolledCommandActivity
-		}
-		if kind == "command-policy" {
-			preflight = worker.PreflightEnrolledCommandPolicy
-		}
-		if kind == "commands" {
-			preflight = worker.PreflightEnrolledCommands
-		}
-		if kind == "providers" {
-			preflight = worker.PreflightEnrolledProviders
-		}
-		if kind == "producer" || kind == "report-route" {
-			preflight = worker.PreflightEnrolledProducerPolicy
-		}
-		if kind == "routes" {
-			preflight = worker.PreflightEnrolledRoutes
-		}
-		if kind == "freshness" || kind == "derived-freshness" {
-			preflight = worker.PreflightEnrolledFreshness
-		}
 		if !sharedPolicyNoop(version) {
-			if e = preflight(ctx, paths.State, o.Manifest.Identity, b.Worker, a.Worker); e != nil {
+			if e = policy.gateway.Preflight(ctx, paths.State, o.Manifest.Identity, b.Worker, a.Worker); e != nil {
 				return result, true, e
 			}
 		}
@@ -476,35 +343,13 @@ type notificationSharedLimitsStep struct {
 }
 
 func (s *notificationSharedLimitsStep) Name() string {
-	if s.version == 12 || s.version == 13 {
-		return "notification-shared-report-route"
+	policy, ok := sharedPolicyForVersion(s.version)
+	if !ok {
+		return ""
 	}
-	if s.version == 11 {
-		return "notification-shared-derived-freshness"
-	}
-	if s.version == 10 {
-		return "notification-shared-command-activity"
-	}
-	if s.version == 9 {
-		return "notification-shared-command-policy"
-	}
-	if s.version == 8 {
-		return "notification-shared-commands"
-	}
-	if s.version == 7 {
-		return "notification-shared-providers"
-	}
-	if s.version == 5 || s.version == 6 {
-		return "notification-shared-producer"
-	}
-	if s.version == 4 {
-		return "notification-shared-routes"
-	}
-	if s.version >= 2 {
-		return "notification-shared-freshness"
-	}
-	return "notification-shared-limits"
+	return policy.name()
 }
+
 func (s *notificationSharedLimitsStep) Inspect(ctx context.Context, op string) (string, bool, error) {
 	receipt, complete, err := s.notificationSharedLimitsDomainStep.Inspect(ctx, op)
 	if err != nil || !complete {
@@ -604,7 +449,8 @@ type notificationSharedLimitsIntent struct {
 }
 
 func validateSharedLimitsIntent(v notificationSharedLimitsIntent) error {
-	if (v.Version < 1 || v.Version > 13) || !safefs.ValidID(v.Operation, "n") || !validDigest(v.DesiredHash) || v.Before.RuntimeHash != inputDigest(v.BeforeRuntime) {
+	policy, ok := sharedPolicyForVersion(v.Version)
+	if !ok || !safefs.ValidID(v.Operation, "n") || !validDigest(v.DesiredHash) || v.Before.RuntimeHash != inputDigest(v.BeforeRuntime) {
 		return fmt.Errorf("shared limits input authority changed")
 	}
 	if err := validateSharedProviderPins(v); err != nil {
@@ -631,34 +477,7 @@ func validateSharedLimitsIntent(v notificationSharedLimitsIntent) error {
 	if sharedPolicyNoop(v.Version) && string(v.BeforeRuntime) != string(v.AfterRuntime) || !sharedPolicyNoop(v.Version) && protocol.Hash(b) == protocol.Hash(a) {
 		return fmt.Errorf("shared policy effective change differs from its intent version")
 	}
-	if v.Version == 12 || v.Version == 13 {
-		return install.ValidateManagedEnrolledProducerPolicy(v.Before, b, a)
-	}
-	if v.Version == 11 {
-		return install.ValidateManagedEnrolledFreshness(v.Before, b, a)
-	}
-	if v.Version == 10 {
-		return install.ValidateManagedEnrolledCommandActivity(v.Before, b, a)
-	}
-	if v.Version == 9 {
-		return install.ValidateManagedEnrolledCommandPolicy(v.Before, b, a)
-	}
-	if v.Version == 8 {
-		return install.ValidateManagedEnrolledCommands(v.Before, b, a)
-	}
-	if v.Version == 7 {
-		return install.ValidateManagedEnrolledProviders(v.Before, b, a)
-	}
-	if v.Version == 5 || v.Version == 6 {
-		return install.ValidateManagedEnrolledProducerPolicy(v.Before, b, a)
-	}
-	if v.Version == 4 {
-		return install.ValidateManagedEnrolledRoutes(v.Before, b, a)
-	}
-	if v.Version >= 2 {
-		return install.ValidateManagedEnrolledFreshness(v.Before, b, a)
-	}
-	return install.ValidateManagedEnrolledLimits(v.Before, b, a)
+	return policy.gateway.Validate(v.Before, b, a)
 }
 
 func validateSharedLimitsManifest(v notificationSharedLimitsIntent, m install.ManagedManifest) error {
@@ -968,28 +787,4 @@ func retainBootstrapLimitsInput(d *safefs.Directory, current OperationJournal, i
 		}
 	}
 	return fmt.Errorf("shared limits continuation history exceeds review bound")
-}
-
-func sharedPolicyNoop(version int) bool { return version == 3 || version == 6 || version == 13 }
-func reconcileSharedProducerPolicy(ctx context.Context, r ControlRequest, paths ResolvedPaths, helper string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-	return reconcileSharedPolicy(ctx, r, paths, helper, l, "producer")
-}
-func defaultSharedProducerPolicy() notificationRemappingLifecycle {
-	l := defaultSharedLimits()
-	l.migrate = install.MigrateEnrolledProducerPolicy
-	l.scope = backup.ReconcileVerificationProducerPolicyScope
-	return l
-}
-
-func defaultSharedDerivedFreshness() notificationRemappingLifecycle {
-	l := defaultSharedFreshness()
-	l.scope = backup.ReconcileVerificationDerivedFreshnessScope
-	return l
-}
-
-func defaultSharedReportRoute() notificationRemappingLifecycle {
-	l := defaultSharedLimits()
-	l.migrate = install.MigrateEnrolledProducerPolicy
-	l.scope = backup.ReconcileVerificationReportRouteScope
-	return l
 }

@@ -534,3 +534,62 @@ func TestManagedUninstallCanAbortUnhealthyOrInterruptedInstallation(t *testing.T
 		}
 	}
 }
+
+func TestManagedPriorUnitTemplate(t *testing.T) {
+	for _, operation := range []string{"resume", "update", "uninstall", "tampered"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := context.Background()
+			spec, i, _, id := managedFixture(t)
+			if _, err := i.prepare(ctx, "setup", spec); err != nil {
+				t.Fatal(err)
+			}
+			d, err := privateManagedDir(spec.Root, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			j, err := readManagedJournal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j.Intent.AfterUnit = strings.Replace(j.Intent.AfterUnit, "\nLockPersonality=true", "\nRestrictSUIDSGID=true\nLockPersonality=true", 1)
+			if operation == "tampered" {
+				j.Intent.AfterUnit += "RestartSec=20\n"
+			}
+			j.Intent.After.UnitHash = managedDigest([]byte(j.Intent.AfterUnit))
+			for name, v := range map[string]any{"lifecycle.json": j, "installation.json": j.Intent.After, "operations/" + j.Intent.ID + "/intent.json": j.Intent} {
+				if err = d.WriteJSON(name, v, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(spec.UnitDirectory, managedUnit)
+			if err = os.WriteFile(path, []byte(j.Intent.AfterUnit), 0600); err != nil {
+				t.Fatal(err)
+			}
+			switch operation {
+			case "tampered":
+				if _, err = readManagedJournal(d); err == nil {
+					t.Fatal("unrecognized historical unit accepted")
+				}
+				return
+			case "resume":
+				_, err = i.resume(ctx, spec.Root)
+			case "uninstall":
+				_, err = i.uninstall(ctx, spec.Root)
+			case "update":
+				var next ManagedManifest
+				next, err = i.prepare(ctx, "update", spec)
+				if err == nil {
+					checkManagedInstalled(t, spec, next, id)
+					raw, e := os.ReadFile(path)
+					if e != nil || strings.Contains(string(raw), "RestrictSUIDSGID") {
+						t.Fatal("update retained the old template", e)
+					}
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

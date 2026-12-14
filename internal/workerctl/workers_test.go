@@ -62,7 +62,7 @@ func TestWorkersParsingOfflineAndUnattendedSafety(t *testing.T) {
 	file, catalog := setupFixture(t, cliInventory)
 	before, _ := os.ReadFile(file)
 	for _, op := range []string{"setup", "configure", "check", "status"} {
-		for _, args := range [][]string{{op, "manager", "--json", "--dry-run"}, {"--servers", file, op, "manager", "--dry-run", "--json"}} {
+		for _, args := range [][]string{{op, "manager", "--json", "--dry-run"}, {"--servers", file, op, "manager", "--dry-run", "--json"}, {op, "--dry-run", "--json"}, {"--servers", file, op, "--json", "--dry-run"}} {
 			var out bytes.Buffer
 			inspector := &setupInspector{}
 			c := CLI{Out: &out, Inspector: inspector, Controller: qualificationController(func(ControlRequest) (ControlResult, error) {
@@ -84,7 +84,7 @@ func TestWorkersParsingOfflineAndUnattendedSafety(t *testing.T) {
 			}
 		}
 	}
-	for _, args := range [][]string{{"setup"}, {"check"}, {"status"}, {"manager"}, {"setup", "manager", "extra"}, {"check", "manager", "--provider", "signal"}, {"setup", "manager", "--non-interactive"}, {"setup", "manager", "--json"}, {"configure", "manager", "--non-interactive"}} {
+	for _, args := range [][]string{{"setup", ""}, {"check", "source"}, {"status", "typo"}, {"manager"}, {"setup", "manager", "extra"}, {"check", "manager", "--provider", "signal"}, {"setup", "manager", "--non-interactive"}, {"setup", "manager", "--json"}, {"configure", "manager", "--non-interactive"}, {"setup", "--recover", "--fenced"}} {
 		inspector := &setupInspector{}
 		if err := (CLI{Inspector: inspector}).RunWorkers(context.Background(), args, Options{Inventory: file, Catalog: catalog}); err == nil {
 			t.Fatal("invalid/unattended invocation accepted", args)
@@ -528,4 +528,147 @@ finally:
 		t.Fatal("actual guided terminal flow", string(out), err)
 	}
 	return string(out)
+}
+
+// Setup diagnostics must still describe everything needed to capture when a
+// co-located gateway has reporting disabled. ResolvePlan also supports stopping
+// shared activity, which intentionally needs fewer tools than installation.
+type missingSandboxInspector struct{ setupInspector }
+
+func (s *missingSandboxInspector) Inspect(ctx context.Context, server config.ServerConfig) (TargetFacts, error) {
+	facts, err := s.setupInspector.Inspect(ctx, server)
+	if server.Host == "raspberrypi.local" {
+		facts.Tools["bwrap"] = false
+	}
+	return facts, err
+}
+
+func TestWorkersCheckRequiresSandboxWithReportingDisabled(t *testing.T) {
+	body := strings.Replace(cliInventory, "providers: [telegram] # keep provider comment", "providers: {telegram: {token_file: /private/token, chat_id_file: /private/chat}}", 1)
+	body = strings.Replace(body, "sources: [source]", "sources: [source]\n      notifications: {enabled: false}", 1)
+	file, catalog := setupFixture(t, body)
+	var out bytes.Buffer
+	c := CLI{Out: &out, Inspector: &missingSandboxInspector{}}
+	err := c.RunWorkers(context.Background(), []string{"check", "manager", "--json"}, Options{Inventory: file, Catalog: catalog})
+	if err == nil {
+		t.Fatal("setup check accepted an enabled backup worker without its sandbox executable")
+	}
+	var report SetupReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err, out.String())
+	}
+	for _, check := range report.Checks {
+		if check.Server == "manager" && check.Name == "bwrap" && !check.Passed {
+			return
+		}
+	}
+	t.Fatal("missing precise sandbox diagnostic", out.String())
+}
+
+func TestWorkersRequireUnambiguousHost(t *testing.T) {
+	file, _ := setupFixture(t, cliInventory+"  another: {host: other.test, monitor_worker: {}}\n")
+	for _, op := range []string{"setup", "configure", "check", "status"} {
+		var out bytes.Buffer
+		inspector := &setupInspector{}
+		c := CLI{Out: &out, Inspector: inspector, Prompt: setupPrompt(func(context.Context, string, bool) (string, error) {
+			t.Fatal("prompted before selecting a host")
+			return "", nil
+		})}
+		err := c.RunWorkers(context.Background(), []string{op, "--json"}, Options{Inventory: file})
+		if err == nil || !strings.Contains(err.Error(), "another, manager") || !json.Valid(out.Bytes()) || len(inspector.calls) > 0 {
+			t.Fatal(op, err, out.String(), inspector.calls)
+		}
+		if err := c.RunWorkers(context.Background(), []string{op, "another", "--dry-run"}, Options{Inventory: file}); err != nil {
+			t.Fatal("explicit choice rejected", err)
+		}
+	}
+	if _, _, err := webDeclaration(file, "", testFacts()); err == nil {
+		t.Fatal("ambiguous web host selected")
+	}
+}
+
+func TestWorkersSetupUsesDefaultsAndHiddenInputs(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	private := t.TempDir()
+	if err := os.Chmod(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", private)
+	body := strings.ReplaceAll(strings.Replace(cliInventory, "[telegram]", "[signal]", 1), "    user: deploy\n", "")
+	file, _ := setupFixture(t, strings.Replace(body, "    backup_worker:", "    monitor_worker: {}\n    backup_worker:", 1))
+	var out bytes.Buffer
+	inspector := &setupInspector{}
+	account := "+431234567890"
+	c := CLI{Out: &out, Err: &out, Inspector: inspector}
+	opts := Options{Inventory: file}
+	if err := c.RunWorkers(context.Background(), []string{"setup", "--dry-run"}, opts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "Signal account") != 1 || strings.Contains(out.String(), "_file") || !strings.Contains(out.String(), "deploy@raspberrypi.local") || !strings.Contains(out.String(), "this worker, source") || !strings.Contains(out.String(), file) {
+		t.Fatal("preview not specific to this inventory", out.String())
+	}
+	out.Reset()
+	answers := []string{"", account, "", "done"}
+	c.Prompt = setupPrompt(func(_ context.Context, label string, secret bool) (string, error) {
+		if len(answers) == 0 || secret != (len(answers) == 3 || len(answers) == 2) || len(answers) == 2 && !strings.Contains(label, "[self]") || strings.Contains(label, "retain") {
+			t.Fatal("unexpected prompt", label, secret)
+		}
+		answer := answers[0]
+		answers = answers[1:]
+		return answer, nil
+	})
+	if err := c.RunWorkers(context.Background(), []string{"setup"}, opts); err != nil {
+		t.Fatal(err, out.String())
+	}
+	inv, err := config.ReadInventory(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := inv.Servers["manager"].Desired
+	p := d.Notification.Providers["signal"]
+	for path, want := range map[string]string{p.AccountInput: account, p.RecipientInput: "self"} {
+		data, err := ReadCredentialInput(path)
+		if err != nil || string(data) != want {
+			t.Fatal("wrong private input", err)
+		}
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil || len(answers) != 0 || d.Backup.Retention != nil || len(d.MissingInputs()) != 0 || strings.Contains(out.String(), account) || strings.Contains(string(raw), account) || len(inspector.calls) != 0 {
+		t.Fatal("unexpected setup state", err)
+	}
+	out.Reset()
+	answers = []string{"done"}
+	if err := c.RunWorkers(context.Background(), []string{"setup"}, opts); err != nil || strings.Contains(out.String(), "Step 1 of") || !strings.Contains(out.String(), "Check worker") {
+		t.Fatal("setup repeated configuration", err, out.String())
+	}
+}
+
+func TestWorkersGuidedSetupAcceptsFileInputs(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	file, _ := setupFixture(t, cliInventory)
+	answers := "\nfile\n~/.config/private/chat\nfile\nlocal:token\ndone\n"
+	c := CLI{Prompt: StreamPrompt{Input: bufio.NewReader(strings.NewReader(answers))}}
+	if err := c.RunWorkers(context.Background(), []string{"setup"}, Options{Inventory: file}); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := config.ReadInventory(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := inv.Servers["manager"].Desired.Notification.Providers["telegram"]
+	if p.ChatIDFile != "~/.config/private/chat" || p.TokenInput != filepath.Join(filepath.Dir(file), "token") {
+		t.Fatal("existing credential file choices lost")
+	}
+}
+
+func TestWorkersSetupSummarizesChecks(t *testing.T) {
+	file, catalog := setupFixture(t, backupOnlyInventory)
+	for _, broken := range []bool{false, true} {
+		var out bytes.Buffer
+		c := CLI{Inspector: &setupInspector{broken: broken}, Out: &out, Prompt: StreamPrompt{Input: bufio.NewReader(strings.NewReader("\ndone\n"))}}
+		err := c.RunWorkers(context.Background(), []string{"setup"}, Options{Inventory: file, Catalog: catalog})
+		if (err != nil) != broken || strings.Contains(out.String(), "[OK]") || strings.Contains(out.String(), "[FIX]") != broken || strings.Contains(out.String(), "prerequisite checks passed") == broken {
+			t.Fatal("unexpected prerequisite summary", err, out.String())
+		}
+	}
 }

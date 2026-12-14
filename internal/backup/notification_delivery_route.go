@@ -17,13 +17,15 @@ type reportRouteReference struct {
 	Receipt   string `json:"receipt"`
 }
 
-func reportRouteScope(version int) bool { return version == 15 || version == 24 }
+func reportRouteScope(version int) bool {
+	return version == scopeVerificationReportRoute || version == scopeDeliveryReportRoute
+}
 
 func ReconcileDeliveryReportRouteScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 24)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryReportRoute)
 }
 func ReconcileCommandDerivedFreshnessScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 25)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeCommandDerivedFreshness)
 }
 
 // The handoff and producer binding remain immutable. A changed selected route
@@ -59,7 +61,7 @@ func requireReportRouteOwner(j WorkerSetupJournal, owner backupNotificationOwner
 		if v.After.Declaration.NotificationRoute != j.Declaration.NotificationRoute {
 			return fmt.Errorf("report route differs from scope history")
 		}
-		if v.Version == 24 && (v.Reports == nil || v.Reports.Owner != owner) {
+		if v.Version == scopeDeliveryReportRoute && (v.Reports == nil || v.Reports.Owner != owner) {
 			return fmt.Errorf("report route continuation changed its original owner")
 		}
 		j = v.Before
@@ -74,7 +76,7 @@ func requireReportRouteOwner(j WorkerSetupJournal, owner backupNotificationOwner
 // cutover records are unchanged. The enclosing installation gate excludes all
 // reporters until the exact scope receipt is durable and acknowledged.
 func (v setupNotificationScope) publishReportRoute(root *safefs.Directory, gateway string) error {
-	if v.Version != 24 || v.validate() != nil || !safefs.DigestPattern.MatchString(gateway) {
+	if v.Version != scopeDeliveryReportRoute || v.validate() != nil || !safefs.DigestPattern.MatchString(gateway) {
 		return fmt.Errorf("invalid report route publication")
 	}
 	p, err := declarationPaths(v.Before.Declaration.Home, v.Before.Declaration)
@@ -117,7 +119,7 @@ func (v setupNotificationScope) publishReportRoute(root *safefs.Directory, gatew
 			return err
 		}
 		prior := retained.Intent
-		if protocol.Hash(retained) != old.Receipt || prior.Version != 24 || prior.validate() != nil || prior.Reports.Owner != v.Reports.Owner || prior.After.Declaration.NotificationRoute != v.Before.Declaration.NotificationRoute {
+		if protocol.Hash(retained) != old.Receipt || prior.Version != scopeDeliveryReportRoute || prior.validate() != nil || prior.Reports.Owner != v.Reports.Owner || prior.After.Declaration.NotificationRoute != v.Before.Declaration.NotificationRoute {
 			return fmt.Errorf("report route predecessor changed")
 		}
 	} else if err != sql.ErrNoRows {
@@ -180,7 +182,7 @@ func effectiveBackupReportRoute(tx *sql.Tx, binding backupNotificationBinding) (
 		return "", err
 	}
 	v := receipt.Intent
-	if protocol.Hash(receipt) != ref.Receipt || receipt.Version != 1 || v.Version != 24 || v.validate() != nil || v.Reports.Owner.Binding != binding || v.Before.Declaration.Home != home || !safefs.DigestPattern.MatchString(receipt.Gateway) {
+	if protocol.Hash(receipt) != ref.Receipt || receipt.Version != 1 || v.Version != scopeDeliveryReportRoute || v.validate() != nil || v.Reports.Owner.Binding != binding || v.Before.Declaration.Home != home || !safefs.DigestPattern.MatchString(receipt.Gateway) {
 		return "", fmt.Errorf("report route lost original producer authority")
 	}
 	var current WorkerSetupJournal

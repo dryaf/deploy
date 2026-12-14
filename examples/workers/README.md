@@ -2,10 +2,12 @@
 
 For one Pi with a few application servers, start with **[monitoring.yaml](monitoring.yaml)**.
 It is a complete minimal `server.yaml` for guided Signal, backup and monitoring
-setup. Replace hostnames/users and run:
+setup. For a new inventory, run `install -m 600 examples/workers/monitoring.yaml server.yaml`
+from the repository root. Replace the hostnames. SSH defaults to `deploy`. Add
+`user` on hosts with a different login, then start setup.
 
 ```sh
-deploy --servers server.yaml workers setup pi
+deploy workers setup
 ```
 
 The [Pi/server reference](pi-server-reference.yaml) makes timing, thresholds,

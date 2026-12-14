@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -42,8 +43,12 @@ func requestDeclaredBackup(ctx context.Context, home, desired, helper string, de
 		if err := requireDeclaredSourceTargets(c, targets); err != nil {
 			return err
 		}
-		if err := requireNoPendingDeclaredActivation(state); err != nil {
+		pending, _, err := pendingActivationEvidence(state, j, c, observed)
+		if err != nil {
 			return err
+		}
+		if pending != nil && observed.RecentSuccessfulBackup {
+			return fmt.Errorf("recent backup already available; resume the pending activation")
 		}
 		if observed.Installation != "active" && observed.Installation != "staged-awaiting-qualification" {
 			return fmt.Errorf("manual backup requires an enabled, completed installation")
@@ -51,6 +56,13 @@ func requestDeclaredBackup(ctx context.Context, home, desired, helper string, de
 		var mode string
 		if err := state.get("mode", &mode); err != nil || mode != "writer" {
 			return fmt.Errorf("manual backup requires writer mode; finish recovery before requesting a run")
+		}
+		var pausedUntil time.Time
+		if err := state.get("paused_until", &pausedUntil); err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if time.Now().Before(pausedUntil) {
+			return fmt.Errorf("manual backup is paused; resume maintenance before requesting a run")
 		}
 		paths, err := declarationPaths(home, j.Declaration)
 		if err != nil {

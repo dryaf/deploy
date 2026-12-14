@@ -1,7 +1,6 @@
 package install
 
 import (
-	"context"
 	"fmt"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
@@ -79,29 +78,4 @@ func validateDeliveryProviderPair(before, after Runtime, enrollment bool) error 
 		return fmt.Errorf("retain producer and LED policy")
 	}
 	return nil
-}
-func ValidatePausedDeliveryDestination(m ManagedManifest, before, after Runtime) error {
-	return validatePausedRuntimeChange(m, before, after, "destination")
-}
-func ReviewDeliveryDestination(ctx context.Context, root, expected string, raw []byte) (DeliveryProviderReview, error) {
-	return newManagedInstaller().reviewPausedRuntimeChange(ctx, root, expected, raw, "destination")
-}
-func ChangePausedDeliveryDestination(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().changePausedRuntime(ctx, spec, expected, "destination")
-}
-func InspectPausedDeliveryDestination(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, bool, error) {
-	return newManagedInstaller().inspectPausedRuntimeChange(ctx, spec, expected, "destination")
-}
-
-func ValidatePausedDeliveryProviderEnrollment(m ManagedManifest, before, after Runtime) error {
-	return validatePausedRuntimeChange(m, before, after, "provider-enrollment")
-}
-func ReviewDeliveryProviderEnrollment(ctx context.Context, root, expected string, raw []byte) (DeliveryProviderReview, error) {
-	return newManagedInstaller().reviewPausedRuntimeChange(ctx, root, expected, raw, "provider-enrollment")
-}
-func ChangePausedDeliveryProviderEnrollment(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().changePausedRuntime(ctx, spec, expected, "provider-enrollment")
-}
-func InspectPausedDeliveryProviderEnrollment(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, bool, error) {
-	return newManagedInstaller().inspectPausedRuntimeChange(ctx, spec, expected, "provider-enrollment")
 }

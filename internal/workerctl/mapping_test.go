@@ -89,7 +89,7 @@ func newMappingFixtureWithOptions(t *testing.T, options mappingFixtureOptions, w
 	}
 	r.Desired.Notification.StatusLEDs.Bindings = map[string]config.LEDBindingDeclaration{"backup": {Producer: "backup-worker", LED: "green", Subjects: []string{"*"}}}
 	if extra && len(withOutput) > 5 && withOutput[5] {
-		r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts", "audit"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, PolicyHealth: true}}
+		r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts", "audit"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 	}
 	if len(withOutput) > 3 && withOutput[3] {
 		r.Desired.Notification.StatusLEDs.Bindings = nil

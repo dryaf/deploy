@@ -176,6 +176,7 @@ func TestRootlessImageDeploymentIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	verifyActualReadiness(t, c, r, "wget -q --spider http://127.0.0.1/")
 	changeEnv(&c, func(e *config.Environment) { e.Quadlet.Image = "docker.io/library/nginx:1.27-alpine" })
 	second, err := deploy(c)
 	if err != nil {
@@ -338,6 +339,7 @@ func TestRootlessImageDeploymentIntegration(t *testing.T) {
 		if err := deployBinary(); err != nil {
 			t.Fatal(err)
 		}
+		verifyActualReadiness(t, c, integrationBinaryRunner{}, "wget -q --spider http://127.0.0.1:8080/")
 		unitPath := filepath.Join(units, binaryService+".container")
 		oldUnit, err := os.ReadFile(unitPath)
 		if err != nil {

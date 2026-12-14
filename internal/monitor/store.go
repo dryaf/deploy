@@ -10,7 +10,6 @@ import (
 
 	"github.com/dryaf/deploy/internal/notification/client"
 	"github.com/dryaf/deploy/internal/notification/protocol"
-	"github.com/dryaf/deploy/internal/notification/worker"
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
@@ -447,7 +446,7 @@ func (s *Store) syncReceipts(ctx context.Context, c client.Client, r Runtime) er
 	if cursor.Identity != r.Gateway.Identity || cursor.Producer != s.State.Reservation.Producer {
 		return fmt.Errorf("monitor receipt identity changed; reconcile before continuing")
 	}
-	var page worker.ReceiptPage
+	var page protocol.ReceiptPage
 	if _, err := c.Call(ctx, protocol.Request{Operation: "receipt.list", Producer: cursor.Producer, Cursor: &cursor, Limit: 128}, &page); err != nil {
 		return err
 	}

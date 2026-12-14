@@ -1,22 +1,14 @@
 package install
 
 import (
-	"context"
 	"fmt"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
 	"github.com/dryaf/deploy/internal/notification/worker"
-	"github.com/dryaf/deploy/internal/safefs"
 )
 
-func commandProviderKind(kind string) bool {
-	return kind == "command-provider" || kind == "command-destination"
-}
-func commandPausedPolicy(kind string) bool {
-	return commandProviderKind(kind) || kind == "command-limits" || kind == "command-freshness" || kind == "command-producer" || kind == "command-routes" || kind == "command-declaration"
-}
 func validatePausedCommandDeliveryProviders(m ManagedManifest, before, after Runtime, destination bool) error {
-	if m.Mode != "verification" || m.DeliveryOwnerHash == "" || m.DeliveryActivation != nil || m.RecoveryCommitHash != "" || m.Commands != nil || !safefs.DigestPattern.MatchString(m.CommandHistoryHash) || m.SignalVerification != nil || m.SignalProfiles != nil || before.Bootstrap || after.Bootstrap || before.Telegram == nil || after.Telegram == nil || before.Signal != nil || after.Signal != nil || before.Worker.Interaction == nil || after.Worker.Interaction == nil {
+	if !pausedCommandOwner(m, before, after) {
 		return fmt.Errorf("provider changes require the original disabled unrecovered Telegram command owner")
 	}
 	if err := worker.ValidateEnrolledRoutesChange(before.Worker, after.Worker); err != nil {
@@ -68,42 +60,4 @@ func validatePausedCommandDeliveryProviders(m ManagedManifest, before, after Run
 		return fmt.Errorf("change only alert references/destination with the original receiver")
 	}
 	return nil
-}
-func ValidatePausedCommandDeliveryProviders(m ManagedManifest, b, a Runtime) error {
-	return validatePausedCommandDeliveryProviders(m, b, a, false)
-}
-func ValidatePausedCommandDeliveryDestination(m ManagedManifest, b, a Runtime) error {
-	return validatePausedCommandDeliveryProviders(m, b, a, true)
-}
-func (i managedInstaller) probeCommandDeliveryProviders(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.commandProvidersProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, n, h string) error {
-			return probeManagedCapability(ctx, d, n, h, "__managed-command-providers-probe")
-		}
-	}
-	for _, b := range []struct{ n, h string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, b.n, b.h); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-func ReviewCommandDeliveryProviders(ctx context.Context, root, expected string, raw []byte) (DeliveryProviderReview, error) {
-	return newManagedInstaller().reviewPausedRuntimeChange(ctx, root, expected, raw, "command-provider")
-}
-func ReviewCommandDeliveryDestination(ctx context.Context, root, expected string, raw []byte) (DeliveryProviderReview, error) {
-	return newManagedInstaller().reviewPausedRuntimeChange(ctx, root, expected, raw, "command-destination")
-}
-func ChangePausedCommandDeliveryProviders(ctx context.Context, s ManagedSpec, h string) (ManagedManifest, error) {
-	return newManagedInstaller().changePausedRuntime(ctx, s, h, "command-provider")
-}
-func ChangePausedCommandDeliveryDestination(ctx context.Context, s ManagedSpec, h string) (ManagedManifest, error) {
-	return newManagedInstaller().changePausedRuntime(ctx, s, h, "command-destination")
-}
-func InspectPausedCommandDeliveryProviders(ctx context.Context, s ManagedSpec, h string) (ManagedManifest, bool, error) {
-	return newManagedInstaller().inspectPausedRuntimeChange(ctx, s, h, "command-provider")
-}
-func InspectPausedCommandDeliveryDestination(ctx context.Context, s ManagedSpec, h string) (ManagedManifest, bool, error) {
-	return newManagedInstaller().inspectPausedRuntimeChange(ctx, s, h, "command-destination")
 }

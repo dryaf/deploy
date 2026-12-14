@@ -8,10 +8,36 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dryaf/deploy/internal/safefs"
 	"github.com/dryaf/deploy/internal/testutil"
 )
+
+func TestManualDeclaredBackupHonorsMaintenancePause(t *testing.T) {
+	for _, kind := range []string{"missing", "active", "expired", "malformed"} {
+		t.Run(kind, func(t *testing.T) {
+			home, state, j := manualRunFixture(t)
+			switch kind {
+			case "active":
+				testutil.Must(t, state.put("paused_until", time.Now().Add(time.Hour)))
+			case "expired":
+				testutil.Must(t, state.put("paused_until", time.Now().Add(-time.Hour)))
+			case "malformed":
+				testutil.Must(t, state.put("paused_until", "invalid"))
+			}
+			starts := 0
+			_, err := requestDeclaredBackup(context.Background(), home, j.Declaration.DesiredHash, j.Declaration.HelperSHA256, manualBackupDependencies{
+				stopped: func(context.Context, string, backupActivityUnit) (bool, error) { return true, nil },
+				start:   func(context.Context) error { starts++; return nil },
+			})
+			blocked := kind == "active" || kind == "malformed"
+			if (err != nil) != blocked || blocked && starts != 0 || !blocked && starts != 1 {
+				t.Fatal("incorrect maintenance admission", kind, starts, err)
+			}
+		})
+	}
+}
 
 func manualRunFixture(t *testing.T) (string, *backupState, WorkerSetupJournal) {
 	t.Helper()

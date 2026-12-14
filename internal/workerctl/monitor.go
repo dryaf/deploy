@@ -76,7 +76,7 @@ type monitorPreparation struct {
 
 func (c CLI) runMonitor(ctx context.Context, args []string, options Options) error {
 	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		_, err := fmt.Fprintln(c.Out, "deploy monitor-worker [apply|plan|status|resume|run|history|qualify|activate|disable|uninstall] SERVER [--json] [--dry-run]\nDeclare monitor_worker.targets: [app1, app2] on the Pi; HTTP probes are optional. Remote access uses separate read-only forced-command keys.")
+		_, err := fmt.Fprintln(c.Out, "deploy monitor-worker [apply|plan|status|resume|run|history|qualify|activate|configure|disable|uninstall] SERVER [--json] [--dry-run]\nDeclare monitor_worker.targets: [app1, app2] on the Pi; HTTP probes are optional. Remote access uses separate read-only forced-command keys.")
 		return err
 	}
 	// Keep monitoring operations independent of specialist backup/notification
@@ -131,11 +131,6 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 			return fmt.Errorf("history requires since up to 365 days and limit 1..1000")
 		}
 	}
-	switch operation {
-	case "apply", "resume", "plan", "status", "configure", "run", "history", "qualify", "activate", "disable", "uninstall":
-	default:
-		return fmt.Errorf("unsupported monitoring operation")
-	}
 	inv, err := config.ReadInventory(v.Options.Inventory)
 	if err != nil {
 		return err
@@ -146,6 +141,10 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 	}
 	d := *server.Desired
 	m := d.Monitor
+	actions := monitorActions(operation, config.WorkerEnabled(m.Enabled))
+	if actions == nil {
+		return fmt.Errorf("unsupported monitoring operation")
+	}
 	if c.Out == nil {
 		c.Out = io.Discard
 	}
@@ -159,7 +158,10 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 			Targets                   []string
 			ProbeCount                int
 			Actions                   []string
-		}{1, v.Server, "monitor-worker", operation, m.Targets, len(m.Probes), []string{"reserve independent monitor identity and restricted SSH keys", "enroll only declared read-only source operations", "enroll real notification consumer alongside backup", "install inactive monitor service", "collect actual observations, qualify and explicitly activate"}})
+		}{1, v.Server, "monitor-worker", operation, m.Targets, len(m.Probes), actions})
+	}
+	if operation == "status" {
+		return c.printStatuses(ctx, inv, v, []string{"monitor-worker"}, false)
 	}
 	if operation == "configure" {
 		return c.configure(ctx, "monitor-worker", v, inv)
@@ -204,40 +206,6 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 		request.Monitor = &MonitorControlInput{Query: &query}
 	}
 	apply := func(req ControlRequest) (ControlResult, error) { return c.Controller.Apply(ctx, server, a.Helper, req) }
-	printResult := func(r ControlResult) error {
-		if v.Options.JSON {
-			return json.NewEncoder(c.Out).Encode(r)
-		}
-		if r.Monitor != nil && r.State == "history" {
-			for _, sample := range r.Monitor.Samples {
-				fmt.Fprintf(c.Out, "%s  %s  %s", sample.At.Format(time.RFC3339), sample.Key, sample.Reason)
-				keys := make([]string, 0, len(sample.Values))
-				for key := range sample.Values {
-					keys = append(keys, key)
-				}
-				slices.Sort(keys)
-				for _, key := range keys {
-					fmt.Fprintf(c.Out, "  %s=%.2f", key, sample.Values[key])
-				}
-				fmt.Fprintln(c.Out)
-			}
-			return nil
-		}
-		if r.Monitor != nil && r.Monitor.Status != nil {
-			status := r.Monitor.Status
-			fmt.Fprintf(c.Out, "Monitoring on %s: %s; last cycle %s; pending batches %d\n", v.Server, r.State, status.State.LastCycle.Format(time.RFC3339), status.PendingBatches)
-			for _, key := range sortedMonitorSubjects(status.Subjects) {
-				s := status.Subjects[key]
-				fmt.Fprintf(c.Out, "  %s: %s (%s)\n", key, s.Condition, s.Reason)
-			}
-			for _, problem := range []string{status.State.HistoryError, status.State.DeliveryError, status.State.HeartbeatError} {
-				if problem != "" {
-					fmt.Fprintf(c.Out, "  Attention: %s\n", problem)
-				}
-			}
-		}
-		return printControlResult(c.Out, v.Server, "monitor-worker", r)
-	}
 	if operation == "uninstall" {
 		return c.uninstallMonitor(ctx, v, inv, facts, a.Helper, request)
 	}
@@ -246,7 +214,7 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 		if e != nil {
 			return e
 		}
-		return printResult(result)
+		return c.printMonitorResult(v, result)
 	}
 	if !config.WorkerEnabled(m.Enabled) {
 		request.Action = "disable"
@@ -254,7 +222,7 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 		if e != nil {
 			return e
 		}
-		return printResult(result)
+		return c.printMonitorResult(v, result)
 	}
 	if len(m.Targets)+len(m.Probes) == 0 && !config.WorkerEnabled(m.Local) {
 		return fmt.Errorf("declare monitoring targets or probes")
@@ -391,7 +359,7 @@ func (c CLI) runMonitor(ctx context.Context, args []string, options Options) err
 	if err != nil {
 		return err
 	}
-	return printResult(result)
+	return c.printMonitorResult(v, result)
 }
 
 func sortedMonitorSubjects(m map[string]monitor.SubjectState) []string {
@@ -557,3 +525,38 @@ func ensureMonitorKey(paths ResolvedPaths, alias, expected string) (string, erro
 }
 
 func protocolHashPaths(p ResolvedPaths) string { raw, _ := json.Marshal(p); return inputDigest(raw) }
+
+func (c CLI) printMonitorResult(v Invocation, r ControlResult) error {
+	if v.Options.JSON {
+		return json.NewEncoder(c.Out).Encode(r)
+	}
+	if r.Monitor != nil && r.State == "history" {
+		for _, sample := range r.Monitor.Samples {
+			fmt.Fprintf(c.Out, "%s  %s  %s", sample.At.Format(time.RFC3339), sample.Key, sample.Reason)
+			keys := make([]string, 0, len(sample.Values))
+			for key := range sample.Values {
+				keys = append(keys, key)
+			}
+			slices.Sort(keys)
+			for _, key := range keys {
+				fmt.Fprintf(c.Out, "  %s=%.2f", key, sample.Values[key])
+			}
+			fmt.Fprintln(c.Out)
+		}
+		return nil
+	}
+	if r.Monitor != nil && r.Monitor.Status != nil {
+		status := r.Monitor.Status
+		fmt.Fprintf(c.Out, "Monitoring on %s: %s; last cycle %s; pending batches %d\n", v.Server, r.State, status.State.LastCycle.Format(time.RFC3339), status.PendingBatches)
+		for _, key := range sortedMonitorSubjects(status.Subjects) {
+			s := status.Subjects[key]
+			fmt.Fprintf(c.Out, "  %s: %s (%s)\n", key, s.Condition, s.Reason)
+		}
+		for _, problem := range []string{status.State.HistoryError, status.State.DeliveryError, status.State.HeartbeatError} {
+			if problem != "" {
+				fmt.Fprintf(c.Out, "  Attention: %s\n", problem)
+			}
+		}
+	}
+	return c.showResult(v, "monitor-worker", r)
+}

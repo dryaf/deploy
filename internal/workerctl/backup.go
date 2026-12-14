@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"syscall"
 
 	"github.com/dryaf/deploy/internal/backup"
 	"github.com/dryaf/deploy/internal/config"
@@ -166,16 +167,25 @@ func resolveBackupPaths(paths config.WorkerPaths, facts TargetFacts) (ResolvedPa
 func (c CLI) applyBackup(ctx context.Context, v Invocation, inv config.ServerInventory, f TargetFacts, p Plan, catalog string) error {
 	server := inv.Servers[v.Server]
 	b := server.Desired.Backup
-	if v.Operation != "adopt" {
+	if v.Operation != "adopt" && !v.Options.Recover {
 		if handled, err := c.applyBackupActivity(ctx, v, server, f, p); handled || err != nil {
 			return err
 		}
-	} else if b.Notifications.Worker != "" || b.Notifications.Signal != nil {
+	} else if v.Operation == "adopt" && (b.Notifications.Worker != "" || b.Notifications.Signal != nil) {
 		return fmt.Errorf("shared or Signal backup adoption requires its separate handoff")
 	}
 	policy, _, err := CompileBackup(*b, f)
 	if err != nil {
 		return err
+	}
+	if !f.Linger {
+		return fmt.Errorf("missing_input: worker requires user lingering")
+	}
+	if !f.UserManager {
+		if delegated, known := f.Tools["cgroup_delegation"]; known && !delegated {
+			return fmt.Errorf("missing_input: worker requires cgroup delegation to the systemd user manager")
+		}
+		return fmt.Errorf("missing_input: rootless user systemd manager is unavailable")
 	}
 	if len(p.Missing) != 0 || p.Artifacts == nil || p.Artifacts.Image == "" {
 		return fmt.Errorf("missing_input: resolve backup prerequisites and a matching image/helper bundle before applying")
@@ -184,6 +194,7 @@ func (c CLI) applyBackup(ctx context.Context, v Invocation, inv config.ServerInv
 		return backup.SetupTarget{Server: s, Helper: backup.SetupArtifact{File: a.File, SHA256: a.SHA256, Architecture: arch}}
 	}
 	plan := backup.SetupPlan{SourceAdministrators: inv.Servers, Target: toTarget(server, p.Artifacts.Helper, f.Arch), Sources: map[string]backup.SetupTarget{}, Request: backup.WorkerSetupRequest{Schema: 1, Operation: "apply", Policy: policy, Image: p.Artifacts.Image, RelayImage: p.Artifacts.RelayImage}}
+	plan.Request.Recover, plan.Request.Fenced = v.Options.Recover, v.Options.Fenced
 	if v.Operation == "adopt" {
 		plan.Request.Operation = "adopt"
 	}
@@ -292,6 +303,14 @@ func (c CLI) applyBackup(ctx context.Context, v Invocation, inv config.ServerInv
 	}
 	if v.Options.JSON {
 		if e := json.NewEncoder(c.Out).Encode(result); e != nil {
+			return e
+		}
+	} else if c.everyday && err == nil && (result.State == "qualification_required" || result.State == "unchanged") {
+		message := "Backups installed. Run " + commandPrefix(v.Options) + " setup " + v.Server + " to finish verification."
+		if result.State == "unchanged" {
+			message = "Backup settings already match."
+		}
+		if _, e := fmt.Fprintln(c.Out, message); e != nil {
 			return e
 		}
 	} else {
@@ -404,6 +423,16 @@ func inspectBackupControl(ctx context.Context, r ControlRequest) (ControlResult,
 			return result, fmt.Errorf("path_migration_required: resolved backup layout differs from retained installation; restore the previous declaration or use an explicit migration")
 		}
 	}
+	if observed.Stage == "complete" && filepath.IsAbs(observed.ArchivePath) {
+		if dir, openErr := safefs.Open(observed.ArchivePath); openErr == nil {
+			var stats syscall.Statfs_t
+			if syscall.Fstatfs(int(dir.File().Fd()), &stats) == nil && stats.Bsize > 0 {
+				free := uint64(stats.Bavail) * uint64(stats.Bsize)
+				observed.ArchiveFreeBytes = &free
+			}
+			dir.Close()
+		}
+	}
 	result.Backup = &observed
 	var endpointChanges []Change
 	if observed.Stage == "complete" {
@@ -448,6 +477,11 @@ func inspectBackupControl(ctx context.Context, r ControlRequest) (ControlResult,
 	case observed.ActivationPending:
 		result.State, result.Code = "resumable", "pending_activation"
 		result.Next = "deploy backup-worker activate " + r.Server
+		if len(observed.PendingQualification) > 0 {
+			result.Next = "deploy backup-worker qualify " + r.Server + " to renew expired or incomplete evidence, then repeat activate"
+		} else if !observed.RecentSuccessfulBackup {
+			result.Next = "deploy backup-worker run " + r.Server + " to refresh backup evidence, then repeat activate"
+		}
 	case observed.Stage != "complete":
 		result.Code = "ownership_review_required"
 		result.Next = "inspect the retained notification ownership transition"
@@ -467,6 +501,7 @@ func inspectBackupControl(ctx context.Context, r ControlRequest) (ControlResult,
 			}
 		}
 	default:
+		observed.TimerState, observed.NextScheduledRun = serviceStatus(ctx, "deploy-backup.timer")
 		result.State, result.Code = "active_recorded", "ok"
 		result.Next = "activation is recorded; verify current service and backup health separately"
 	}

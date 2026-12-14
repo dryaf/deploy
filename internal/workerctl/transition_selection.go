@@ -10,9 +10,9 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
-// Select the producer operation before invoking any reconciler. Other families
-// retain their existing adapters; they cannot claim a producer edit by ordering.
-func reconcileSelectedProducerPolicy(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string) (ControlResult, bool, error) {
+// Use the planner's comparison to select the owning domain. Pending journals
+// retain their existing dispatch and every selected handler repeats admission.
+func reconcileSelectedPolicy(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string) (ControlResult, bool, error) {
 	out := ControlResult{Version: 1}
 	d, err := safefs.Open(p.Control)
 	if errors.Is(err, os.ErrNotExist) {
@@ -36,13 +36,13 @@ func reconcileSelectedProducerPolicy(ctx context.Context, r ControlRequest, p Re
 	// The domain reconciler still checks every exact input and predecessor pin.
 	if (legacyTransitionKind(j) == TransitionProducerPolicy || legacyTransitionKind(j) == TransitionEquivalentDeclaration) && (!j.Complete || j.Pins.DesiredHash == r.DesiredHash) {
 		if deliveryProviderJournal(j) {
-			return reconcileDeliveryProviders(ctx, r, p, helper, producerLifecycle(helper, deliveryProviderKind(j)))
+			return reconcileDeliveryProviders(ctx, r, p, helper, deliveryLifecycle(helper, deliveryProviderKind(j)))
 		}
 		if sharedLimitsJournal(j) {
 			if sharedPolicyKind(j) == "freshness" {
-				return reconcileSharedFreshness(ctx, r, p, helper, defaultSharedFreshness())
+				return reconcileSharedPolicy(ctx, r, p, helper, nil, "freshness")
 			}
-			return reconcileSharedProducerPolicy(ctx, r, p, helper, defaultSharedProducerPolicy())
+			return reconcileSharedPolicy(ctx, r, p, helper, nil, "producer")
 		}
 	}
 	if !j.Complete {
@@ -53,7 +53,18 @@ func reconcileSelectedProducerPolicy(ctx context.Context, r ControlRequest, p Re
 		return out, true, err
 	}
 	changes := PolicyChanges(notificationDiffPolicy(before), notificationDiffPolicy(r.Desired))
-	if selectSharedTransition(before, r.Desired, changes).Kind != TransitionProducerPolicy {
+	selection := selectSharedTransition(before, r.Desired, changes)
+	if selection.Kind == TransitionDeliveryRoutes && !deliveryProviderJournal(j) {
+		// A command owner uses its pinned command declaration. Direct delivery
+		// checks effective equivalence before it can pause or change live routes.
+		if deliveryPolicyCandidate(j, "command-routes") && validateDeliveryPolicyDeclaration(before, r.Desired, "command-routes") == nil {
+			return reconcileDeliveryProviders(ctx, r, p, helper, deliveryLifecycle(helper, "command-routes"))
+		}
+		if deliveryPolicyCandidate(j, "routes") && validateDeliveryPolicyDeclaration(before, r.Desired, "routes") == nil {
+			return reconcileDeliveryProviders(ctx, r, p, helper, deliveryLifecycle(helper, "declaration"), deliveryLifecycle(helper, "routes"))
+		}
+	}
+	if selection.Kind != TransitionProducerPolicy {
 		return out, false, nil
 	}
 	o, err := install.InspectRetainedInstallation(ctx, p.Installation)
@@ -67,7 +78,7 @@ func reconcileSelectedProducerPolicy(ctx context.Context, r ControlRequest, p Re
 		// Declaration shape alone cannot distinguish timing from quota/access
 		// changes. The producer domain validates the complete compiled change;
 		// only an already retained timing operation resumes its narrower adapter.
-		return reconcileSharedProducerPolicy(ctx, r, p, helper, defaultSharedProducerPolicy())
+		return reconcileSharedPolicy(ctx, r, p, helper, nil, "producer")
 	}
 	kind := "producer"
 	commands := admittedCommandHistory(j)
@@ -90,22 +101,7 @@ func reconcileSelectedProducerPolicy(ctx context.Context, r ControlRequest, p Re
 			kind = declaration
 		}
 	}
-	return reconcileDeliveryProviders(ctx, r, p, helper, producerLifecycle(helper, kind))
-}
-
-func producerLifecycle(helper, kind string) deliveryProviderLifecycle {
-	switch kind {
-	case "command-declaration":
-		return defaultCommandDeliveryDeclaration(helper)
-	case "command-producer":
-		return defaultCommandDeliveryProducer(helper)
-	case "command-freshness":
-		return defaultCommandDeliveryFreshness(helper)
-	case "declaration":
-		return defaultDeliveryDeclaration(helper)
-	default:
-		return defaultDeliveryProducer(helper)
-	}
+	return reconcileDeliveryProviders(ctx, r, p, helper, deliveryLifecycle(helper, kind))
 }
 
 // The same comparison is used by activity apply and read-only planning. Full

@@ -155,7 +155,7 @@ func OpenManagedDelivery(path string, c Config, expected protocol.Identity, revi
 	if err := deliveryConfig(c); err != nil {
 		return nil, err
 	}
-	s, err := openStore(path, c, false, nil, true, expected, "")
+	s, err := openStore(path, c, storeAdmission{expected: expected})
 	if err != nil {
 		return nil, err
 	}

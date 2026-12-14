@@ -25,14 +25,11 @@ type providerScopeDependencies struct {
 // before the supplied exact gateway transition. Credential contents, bot and
 // destination are checked by that transition; this function grants no new
 // delivery or producer authority.
-func reportPolicyScope(version int) bool {
-	return version == 24 || version == 25 || version == 16 || version == 17 || version == 18 || version == 19 || version == 20 || version == 21 || productionFreshnessScope(version)
-}
 func ReconcileDeliveryLimitsScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 17)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryLimits)
 }
 func ReconcileDeliveryProviderScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 16)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryProvider)
 }
 func reconcileReportPolicy(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error), version int) (string, error) {
 	paths := slices.Clone(credentials)
@@ -59,7 +56,7 @@ func (v setupNotificationScope) validateProviderReports() error {
 	if _, err := declarationPaths(b.Declaration.Home, b.Declaration); err != nil {
 		return err
 	}
-	if (v.Version == 17 || v.Version == 18 || v.Version == 19 || v.Version == 24 || productionFreshnessScope(v.Version)) && !reflect.DeepEqual(p.Credentials, p.BeforeProfile.Credentials) {
+	if (v.Version == scopeDeliveryLimits || v.Version == scopeDeliveryProducer || v.Version == scopeDeliveryRoutes || v.Version == scopeDeliveryReportRoute || productionFreshnessScope(v.Version)) && !reflect.DeepEqual(p.Credentials, p.BeforeProfile.Credentials) {
 		return fmt.Errorf("budget scope changed report credentials")
 	}
 	return p.validate(v.providerReportInstallation(), v.providerReportPaths())
@@ -75,7 +72,7 @@ func (v *setupNotificationScope) prepareProviderReports(ctx context.Context, roo
 		return err
 	}
 	owner, err := currentSharedBackupOwner(state)
-	if err == nil && v.Version == 24 {
+	if err == nil && v.Version == scopeDeliveryReportRoute {
 		var pending int
 		err = state.db.QueryRow("SELECT count(*) FROM notification_exports WHERE state NOT IN ('provider_accepted','expired','superseded','cancelled')").Scan(&pending)
 		if err == nil && pending != 0 {
@@ -280,17 +277,17 @@ func (v setupNotificationScope) finishProviderReports(ctx context.Context, root 
 }
 
 func ReconcileDeliveryProducerScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 18)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryProducer)
 }
 
 func ReconcileDeliveryRoutesScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 19)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryRoutes)
 }
 
 func ReconcileDeliveryDestinationScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 20)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryDestination)
 }
 
 func ReconcileDeliveryProviderEnrollmentScope(ctx context.Context, home string, r VerificationNotificationScopeChange, credentials []string, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileReportPolicy(ctx, home, r, credentials, migrate, 21)
+	return reconcileReportPolicy(ctx, home, r, credentials, migrate, scopeDeliveryEnrollment)
 }

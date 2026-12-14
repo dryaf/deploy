@@ -38,9 +38,6 @@ func validateManagedEnrolledPolicy(m ManagedManifest, before, after Runtime, kin
 	}
 	return nil
 }
-func MigrateEnrolledLimits(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-limits")
-}
 func (i managedInstaller) requireEnrolledLimitsCapability(ctx context.Context, d *safefs.Directory, m ManagedManifest, required bool) error {
 	if m.DeliveryOwnerConfigHash != "" {
 		kind := "limits"
@@ -58,37 +55,17 @@ func (i managedInstaller) requireEnrolledLimitsCapability(ctx context.Context, d
 	if !required && !present {
 		return nil
 	}
-	probe := i.enrolledLimitsProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-enrolled-limits-probe")
-		}
-	}
-	for _, b := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err = probe(ctx, d, b.name, b.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-enrolled-limits-probe", i.enrolledLimitsProbe).checkPair(ctx, d, m)
 }
 
 func ValidateManagedEnrolledFreshness(m ManagedManifest, before, after Runtime) error {
 	return validateManagedEnrolledPolicy(m, before, after, "freshness")
 }
-func MigrateEnrolledFreshness(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-freshness")
-}
 
 func ValidateManagedEnrolledRoutes(m ManagedManifest, before, after Runtime) error {
 	return validateManagedEnrolledPolicy(m, before, after, "routes")
 }
-func MigrateEnrolledRoutes(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-routes")
-}
 
 func ValidateManagedEnrolledProducerPolicy(m ManagedManifest, before, after Runtime) error {
 	return validateManagedEnrolledPolicy(m, before, after, "producer")
-}
-func MigrateEnrolledProducerPolicy(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-producer")
 }

@@ -8,16 +8,6 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
-// Delivery limits keep the original immutable owner. Only the independently
-// anchored policy history permits its configuration to evolve. The installer
-// must pause and stop the managed service before calling this migration.
-func MigrateDeliveryLimits(ctx context.Context, state string, id protocol.Identity, before, after Config, operation string) (EnrolledLimitsReceipt, error) {
-	return migrateEnrolledPolicy(ctx, state, id, before, after, operation, 21, nil)
-}
-func PreflightDeliveryLimits(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
-	return preflightEnrolledPolicy(ctx, state, id, before, after, 21)
-}
-
 // Never accept a changed config merely because its immutable owner exists.
 // Every step back to the admission config must be a typed, same-owner limits
 // receipt with matching file and SQL authority. Pending changes only authorize
@@ -78,27 +68,6 @@ func priorDeliveryLimits(d *safefs.Directory, v *enrolledLimits) (*enrolledLimit
 		return nil, fmt.Errorf("delivery limits predecessor changed")
 	}
 	return &prior, nil
-}
-
-func MigrateDeliveryProducerPolicy(ctx context.Context, state string, id protocol.Identity, before, after Config, op string) (EnrolledLimitsReceipt, error) {
-	return migrateEnrolledPolicy(ctx, state, id, before, after, op, 24, nil)
-}
-func PreflightDeliveryProducerPolicy(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
-	return preflightEnrolledPolicy(ctx, state, id, before, after, 24)
-}
-
-func MigrateDeliveryRoutes(ctx context.Context, state string, id protocol.Identity, before, after Config, op string) (EnrolledLimitsReceipt, error) {
-	return migrateEnrolledPolicy(ctx, state, id, before, after, op, 23, nil)
-}
-func PreflightDeliveryRoutes(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
-	return preflightEnrolledPolicy(ctx, state, id, before, after, 23)
-}
-
-func MigrateDeliveryProviders(ctx context.Context, state string, id protocol.Identity, before, after Config, op string) (EnrolledLimitsReceipt, error) {
-	return migrateEnrolledPolicy(ctx, state, id, before, after, op, 25, nil)
-}
-func PreflightDeliveryProviders(ctx context.Context, state string, id protocol.Identity, before, after Config) error {
-	return preflightEnrolledPolicy(ctx, state, id, before, after, 25)
 }
 
 // A declaration-only edit reads ownership and policy proofs without acquiring a

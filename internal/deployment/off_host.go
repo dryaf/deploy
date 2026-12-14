@@ -30,6 +30,11 @@ func offHostEnvironment(e config.Environment) (config.Environment, error) {
 	return config.Environment{Host: o.Host, User: o.User, Port: o.Port, SSHKey: o.Key, Dir: path.Clean(o.Dir), Timeouts: e.Timeouts}, nil
 }
 
+type sourceBackupReceipt struct {
+	backupRecord
+	Host, User, Path string
+}
+
 func BackupOffHost(e config.Environment) (string, error) {
 	destination, err := offHostEnvironment(e)
 	if err != nil {
@@ -56,8 +61,11 @@ func BackupOffHost(e config.Environment) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, source, _ := config.DatabasePaths(e)
-	record := backupRecord{Schema: 1, Database: source, Snapshot: "database.db", Environment: e.Name, Operation: "off-host", SHA256: checksum, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	_, source, err := config.DatabasePaths(e)
+	if err != nil {
+		return "", err
+	}
+	record := backupRecord{Schema: 2, BackupID: id, Database: source, Snapshot: "database.db", Environment: e.Name, Operation: "off-host", SHA256: checksum, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if err = safefs.WritePrivateJSON(filepath.Join(dir, "receipt.json"), record); err != nil {
 		return "", err
 	}
@@ -88,10 +96,7 @@ sync -f -- "$(dirname -- "$final")"
 	if _, err = transport.RunSSHOutput(destination, verify); err != nil {
 		return "", fmt.Errorf("off-host snapshot not confirmed: %w", err)
 	}
-	receipt := struct {
-		backupRecord
-		Host, User, Path string
-	}{record, destination.Host, destination.User, final}
+	receipt := sourceBackupReceipt{record, destination.Host, destination.User, final}
 	body, err := json.Marshal(receipt)
 	if err != nil {
 		return "", err
@@ -125,10 +130,35 @@ func VerifyOffHostRestore(e config.Environment, id string) error {
 		return err
 	}
 	var receipt backupRecord
-	if err = json.Unmarshal([]byte(raw), &receipt); err != nil {
+	if err = safefs.DecodeJSON([]byte(raw), &receipt, safefs.MaxRecordBytes); err != nil {
 		return err
 	}
-	if receipt.Schema != 1 || len(receipt.SHA256) != 64 || receipt.Environment != e.Name || receipt.Snapshot != "database.db" {
+	_, source, err := config.DatabasePaths(e)
+	if err != nil {
+		return err
+	}
+	if !safefs.DigestPattern.MatchString(receipt.SHA256) || receipt.Environment != e.Name ||
+		receipt.Operation != "off-host" || receipt.Database != source || receipt.Snapshot != "database.db" {
+		return fmt.Errorf("invalid off-host backup receipt")
+	}
+	switch receipt.Schema {
+	case 2:
+		if receipt.BackupID != id {
+			return fmt.Errorf("off-host receipt does not match the requested backup ID")
+		}
+	case 1:
+		// Only the source kept an ID-specific record for legacy bundles.
+		file := path.Join(e.Dir, ".deploy/off-host", id+".json")
+		body, err := transport.RunSSHOutput(e, "set -eu\ncat -- "+transport.ShellQuote(file))
+		if err != nil {
+			return fmt.Errorf("legacy backup ID requires its original source receipt: %w", err)
+		}
+		var saved sourceBackupReceipt
+		if receipt.BackupID != "" || safefs.DecodeJSON([]byte(body), &saved, safefs.MaxRecordBytes) != nil ||
+			saved != (sourceBackupReceipt{receipt, destination.Host, destination.User, bundle}) {
+			return fmt.Errorf("legacy backup does not match the source receipt for the requested ID")
+		}
+	default:
 		return fmt.Errorf("invalid off-host backup receipt")
 	}
 	dir, err := os.MkdirTemp("", "deploy-restore-check-")

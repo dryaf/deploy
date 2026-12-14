@@ -133,45 +133,87 @@ func (SSHController) ApplyInteractive(ctx context.Context, s config.ServerConfig
 }
 func sshWorkerControl(ctx context.Context, s config.ServerConfig, a Artifact, r ControlRequest, display io.Writer) (ControlResult, error) {
 	var result ControlResult
-	if err := VerifyArtifact(a, r.Facts.Arch, true); err != nil {
+	out := process.Buffer{Limit: maxControlFrame + 4}
+	events := controlEventReceiver{display: display}
+	var stdout io.Writer = &out
+	if display != nil {
+		stdout = &events
+	}
+	if err := runControlHelper(ctx, s, a, r, nil, stdout); err != nil {
 		return result, err
+	}
+	if display == nil {
+		return readControlResult(bytes.NewReader(out.Bytes()), r.Action)
+	}
+	result, err := events.finish()
+	if err != nil {
+		return result, err
+	}
+	return checkControlResult(result, r.Action)
+}
+
+func readControlResult(in io.Reader, action string) (ControlResult, error) {
+	var result ControlResult
+	if err := readControlFrame(in, &result); err != nil {
+		return result, err
+	}
+	return checkControlResult(result, action)
+}
+
+func checkControlResult(result ControlResult, action string) (ControlResult, error) {
+	if result.Version != 1 {
+		return result, fmt.Errorf("unsupported control response")
+	}
+	if result.Code != "ok" && ((action != "status" && action != "plan" && action != "import") || result.Code == "operation_failed" || result.Code == "invalid_request") {
+		return result, controlResponseError{Result: result}
+	}
+	return result, nil
+}
+
+// Additional frames are restricted to read-only status on the same host.
+func runControlHelper(ctx context.Context, s config.ServerConfig, a Artifact, r ControlRequest, more []ControlRequest, stdout io.Writer) error {
+	if len(more) > 2 || len(more) > 0 && (r.InteractiveLink || r.LocalSignal != nil || r.LocalLED != nil || len(r.Inputs) > 0) {
+		return fmt.Errorf("invalid grouped status request")
+	}
+	if err := VerifyArtifact(a, r.Facts.Arch, true); err != nil {
+		return err
 	}
 	f, err := os.Open(a.File)
 	if err != nil {
-		return result, fmt.Errorf("helper unavailable")
+		return fmt.Errorf("helper unavailable")
 	}
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 128<<20 {
 		f.Close()
-		return result, fmt.Errorf("helper changed before bootstrap")
+		return fmt.Errorf("helper changed before bootstrap")
 	}
 	helper, err := io.ReadAll(io.LimitReader(f, (128<<20)+1))
 	f.Close()
 	if err != nil || len(helper) > 128<<20 || fmt.Sprintf("%x", sha256.Sum256(helper)) != a.SHA256 {
-		return result, fmt.Errorf("helper changed before bootstrap")
+		return fmt.Errorf("helper changed before bootstrap")
 	}
 	r.HelperSHA256 = a.SHA256
 	var native *os.File
 	var nativeSize int64
 	if r.LocalSignal != nil {
 		if r.Desired.Notification == nil {
-			return result, fmt.Errorf("unexpected Signal artifact")
+			return fmt.Errorf("unexpected Signal artifact")
 		}
 		declared, ok := r.Desired.Notification.Providers["signal"]
 		if !ok || declared.Executable != "" {
-			return result, fmt.Errorf("unexpected Signal artifact")
+			return fmt.Errorf("unexpected Signal artifact")
 		}
 		if err = VerifySignalArtifact(*r.LocalSignal, r.Facts.Arch); err != nil {
-			return result, err
+			return err
 		}
 		native, err = os.Open(r.LocalSignal.File)
 		if err != nil {
-			return result, fmt.Errorf("Signal artifact unavailable")
+			return fmt.Errorf("Signal artifact unavailable")
 		}
 		defer native.Close()
 		info, e := native.Stat()
 		if e != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 512<<20 {
-			return result, fmt.Errorf("Signal artifact changed before transfer")
+			return fmt.Errorf("Signal artifact changed before transfer")
 		}
 		nativeSize = info.Size()
 		r.SignalSHA256 = r.LocalSignal.SHA256
@@ -179,33 +221,42 @@ func sshWorkerControl(ctx context.Context, s config.ServerConfig, a Artifact, r 
 	var ledArchive []byte
 	if r.LocalLED != nil {
 		if r.Desired.Notification == nil || !r.Desired.Notification.StatusLEDs.Enabled || r.Desired.Notification.StatusLEDs.Daemon.Mode != "managed" {
-			return result, fmt.Errorf("unexpected LED artifact")
+			return fmt.Errorf("unexpected LED artifact")
 		}
 		verified, e := ResolveLEDArtifact(r.Desired.Notification.StatusLEDs.Daemon, r.LocalLED)
 		if e != nil {
-			return result, e
+			return e
 		}
 		if *verified != *r.LocalLED {
-			return result, fmt.Errorf("LED artifact differs from declaration")
+			return fmt.Errorf("LED artifact differs from declaration")
 		}
 		file, e := os.Open(verified.File)
 		if e != nil {
-			return result, e
+			return e
 		}
 		ledArchive, e = io.ReadAll(io.LimitReader(file, (8<<20)+1))
 		file.Close()
 		if e != nil || len(ledArchive) > 8<<20 || inputDigest(ledArchive) != verified.SHA256 {
-			return result, fmt.Errorf("LED artifact changed before transfer")
+			return fmt.Errorf("LED artifact changed before transfer")
 		}
 		r.LEDSHA256 = verified.SHA256
 	}
 	command := "__worker_control"
-	if display != nil {
+	if r.InteractiveLink {
 		command = "__worker_control_stream"
 	}
 	var request bytes.Buffer
 	if err = writeControlFrame(&request, r); err != nil {
-		return result, err
+		return err
+	}
+	for _, next := range more {
+		if r.Action != "status" || next.Action != "status" || r.Server != next.Server || r.Facts.Arch != next.Facts.Arch || next.InteractiveLink || next.LocalLED != nil || next.LocalSignal != nil || len(next.Inputs) > 0 {
+			return fmt.Errorf("invalid grouped status request")
+		}
+		next.HelperSHA256 = a.SHA256
+		if err = writeControlFrame(&request, next); err != nil {
+			return err
+		}
 	}
 	script := fmt.Sprintf(`import os,sys,tempfile,hashlib,subprocess
 root=tempfile.mkdtemp(prefix="deploy-worker-control-")
@@ -233,14 +284,38 @@ try:
  if %d:
   receive(led_artifact,%d,%q)
   env["DEPLOY_CONTROL_LED_ARTIFACT"]=led_artifact
- status=subprocess.call([helper,%q],env=env)
+ command=[helper,%q]
+ count=%d
+ if count==1:
+  status=subprocess.call(command,env=env)
+ else:
+  # One verified transfer, separate stdin and process for each read-only
+  # status. A failed child gets an empty frame, preserving later replies.
+  status=0
+  limit=%d
+  for _ in range(count):
+   header=sys.stdin.buffer.read(4)
+   size=int.from_bytes(header,"big")
+   if len(header)!=4 or not 0<size<=limit: raise RuntimeError("invalid status frame")
+   body=sys.stdin.buffer.read(size)
+   if len(body)!=size: raise RuntimeError("short status request")
+   reply=bytes(4)
+   try:
+    child=subprocess.run(command,input=header+body,stdout=subprocess.PIPE,env=env,timeout=45)
+    data=child.stdout
+    if child.returncode==0 and 0<len(data)-4<=limit and int.from_bytes(data[:4],"big")==len(data)-4:
+     reply=data
+   except (OSError,subprocess.TimeoutExpired):
+    pass
+   sys.stdout.buffer.write(reply)
+   sys.stdout.buffer.flush()
 finally:
  for path in [led_artifact,native,helper]:
   try: os.unlink(path)
   except FileNotFoundError: pass
  os.rmdir(root)
 sys.exit(status)
-`, len(helper), a.SHA256, nativeSize, nativeSize, r.SignalSHA256, len(ledArchive), len(ledArchive), r.LEDSHA256, command)
+`, len(helper), a.SHA256, nativeSize, nativeSize, r.SignalSHA256, len(ledArchive), len(ledArchive), r.LEDSHA256, command, len(more)+1, maxControlFrame)
 	cmd := transport.WorkerAdminShell(s, "python3 -I -c "+transport.ShellQuote(script))
 	readers := []io.Reader{bytes.NewReader(helper)}
 	if native != nil {
@@ -251,33 +326,20 @@ sys.exit(status)
 	}
 	readers = append(readers, bytes.NewReader(request.Bytes()))
 	cmd.Stdin = io.MultiReader(readers...)
-	var out, errs process.Buffer
-	out.Limit = maxControlFrame + 4
+	var errs process.Buffer
 	errs.Limit = 8192
-	cmd.Stdout = &out
-	events := controlEventReceiver{display: display}
-	if display != nil {
-		cmd.Stdout = &events
-	}
+	cmd.Stdout = stdout
 	cmd.Stderr = &errs
 	if err = process.RunContext(ctx, cmd, 20*time.Minute, 5*time.Second); err != nil {
-		return result, fmt.Errorf("worker control transport interrupted; retry the same declaration to resume")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if r.Action == "status" {
+			return fmt.Errorf("worker status transport interrupted")
+		}
+		return fmt.Errorf("worker control transport interrupted; retry the same declaration to resume")
 	}
-	if display != nil {
-		result, err = events.finish()
-	} else {
-		err = readControlFrame(bytes.NewReader(out.Bytes()), &result)
-	}
-	if err != nil {
-		return result, err
-	}
-	if result.Version != 1 {
-		return result, fmt.Errorf("unsupported control response")
-	}
-	if result.Code != "ok" && ((r.Action != "status" && r.Action != "plan" && r.Action != "import") || result.Code == "operation_failed" || result.Code == "invalid_request") {
-		return result, controlResponseError{Result: result}
-	}
-	return result, nil
+	return nil
 }
 
 // Preserve a validated remote result through CLI handlers that return errors
@@ -461,54 +523,12 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		return importNotificationControl(ctx, r, paths, install.InspectPolicyReview)
 	}
 	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
-		stage = "reconcileSelectedProducerPolicy"
-		if policy, handled, e := reconcileSelectedProducerPolicy(ctx, r, paths, executable); handled || e != nil {
-			return policy, e
-		}
-	}
-	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
-		for _, lifecycle := range []deliveryProviderLifecycle{
-			defaultCommandDeliveryProviders(executable, true), defaultCommandDeliveryProviders(executable, false),
-			defaultDeliveryReportRoute(executable, false, true), defaultDeliveryReportRoute(executable, false, false),
-			defaultDeliveryReportRoute(executable, true, true), defaultDeliveryReportRoute(executable, true, false),
-			defaultCommandDeliveryRoutes(executable), defaultCommandDerivedFreshness(executable),
-		} {
-			stage = "reconcileDeliveryProviders"
-			if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, lifecycle); handled || e != nil {
-				return policy, e
-			}
-		}
-		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDerivedFreshness(executable)); handled || e != nil {
-			return policy, e
-		}
-		// Equivalent declarations in non-pilot families retain the legacy adapter.
-		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDeclaration(executable)); handled || e != nil {
+		stage = "reconcileSelectedPolicy"
+		if policy, handled, e := reconcileSelectedPolicy(ctx, r, paths, executable); handled || e != nil {
 			return policy, e
 		}
 		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryProviderEnrollment(executable)); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryDestination(executable)); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultDeliveryProviders(executable)); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileDeliveryProviders"
-		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, defaultCommandDeliveryLimits(executable)); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileDeliveryLimits"
-		if policy, handled, e := reconcileDeliveryLimits(ctx, r, paths, executable, defaultDeliveryLimits(executable)); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileDeliveryRoutes"
-		if policy, handled, e := reconcileDeliveryRoutes(ctx, r, paths, executable, defaultDeliveryRoutes(executable)); handled || e != nil {
+		if policy, handled, e := reconcileDeliveryProviders(ctx, r, paths, executable, deliveryPolicies(executable)...); handled || e != nil {
 			return policy, e
 		}
 	}
@@ -530,37 +550,9 @@ func applyControlWithLinkOutput(ctx context.Context, r ControlRequest, linkOutpu
 		}
 	}
 	if (r.Action == "apply" || r.Action == "resume") && config.WorkerEnabled(r.Desired.Notification.Enabled) {
-		stage = "reconcileSharedProviders"
-		if policy, handled, e := reconcileSharedProviders(ctx, r, paths, executable, defaultSharedProviders()); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileSharedRoutes"
-		if policy, handled, e := reconcileSharedRoutes(ctx, r, paths, executable, defaultSharedRoutes()); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileSharedCommandActivity"
-		if policy, handled, e := reconcileSharedCommandActivity(ctx, r, paths, executable, defaultSharedCommandActivity()); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileSharedCommandPolicy"
-		if policy, handled, e := reconcileSharedCommandPolicy(ctx, r, paths, executable, defaultSharedCommandPolicy()); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileSharedCommands"
-		if policy, handled, e := reconcileSharedCommands(ctx, r, paths, executable, defaultSharedCommands()); handled || e != nil {
-			return policy, e
-		}
 		stage = "reconcileSharedPolicy"
-		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, defaultSharedReportRoute(), "report-route"); handled || e != nil {
+		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, nil, sharedVerificationOrder...); handled || e != nil {
 			return policy, e
-		}
-		stage = "reconcileSharedPolicy"
-		if policy, handled, e := reconcileSharedPolicy(ctx, r, paths, executable, defaultSharedDerivedFreshness(), "derived-freshness"); handled || e != nil {
-			return policy, e
-		}
-		stage = "reconcileSharedLimits"
-		if limits, handled, e := reconcileSharedLimits(ctx, r, paths, executable, defaultSharedLimits()); handled || e != nil {
-			return limits, e
 		}
 		stage = "reconcileDeliveryLEDOutput"
 		if output, handled, e := reconcileDeliveryLEDOutput(ctx, r, paths, defaultDeliveryOutput(executable)); handled || e != nil {

@@ -24,18 +24,7 @@ func (i managedInstaller) probeCommandRecovery(ctx context.Context, d *safefs.Di
 	if m.CommandHistoryHash == "" {
 		return nil
 	}
-	probe := i.commandRecoveryProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-command-recovery-probe")
-		}
-	}
-	for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, p.name, p.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-command-recovery-probe", i.commandRecoveryProbe).checkPair(ctx, d, m)
 }
 
 func (i managedInstaller) adoptCommandRecovery(ctx context.Context, d *safefs.Directory, j managedJournal, s *worker.Store) error {

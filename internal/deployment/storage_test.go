@@ -144,6 +144,53 @@ func TestOffHostBackupAndApplicationRestore(t *testing.T) {
 	if testutil.DatabaseValue(t, filepath.Join(f.target, "app.db")) != "expected" {
 		t.Fatal("backup changed source")
 	}
+	other := e
+	other.Database.Source = "other.db"
+	if err = VerifyOffHostRestore(other, id); err == nil || !strings.Contains(err.Error(), "invalid off-host backup receipt") {
+		t.Fatal("accepted a different database", err)
+	}
+	receipt := filepath.Join(e.Database.OffHost.Dir, id, "receipt.json")
+	raw, err := os.ReadFile(receipt)
+	testutil.Must(t, err)
+	var record backupRecord
+	testutil.Must(t, json.Unmarshal(raw, &record))
+	if record.Schema != 2 || record.BackupID != id {
+		t.Fatal("off-host receipt missing ID")
+	}
+	dir := filepath.Dir(receipt)
+	moved := filepath.Join(e.Database.OffHost.Dir, "other-backup")
+	testutil.Must(t, os.Rename(dir, moved))
+	if err = VerifyOffHostRestore(e, "other-backup"); err == nil || !strings.Contains(err.Error(), "backup ID") {
+		t.Fatal("verified a renamed bundle", err)
+	}
+	testutil.Must(t, os.Rename(moved, dir))
+	legacy := record
+	legacy.Schema, legacy.BackupID = 1, ""
+	old, err := json.Marshal(legacy)
+	testutil.Must(t, err)
+	f.write(receipt, string(old), 0600)
+	if err = VerifyOffHostRestore(e, id); err == nil || !strings.Contains(err.Error(), "source receipt") {
+		t.Fatal("accepted a mismatched legacy receipt", err)
+	}
+	sourceFile := filepath.Join(e.Dir, ".deploy/off-host", id+".json")
+	saved, err := json.Marshal(sourceBackupReceipt{legacy, e.Database.OffHost.Host, e.Database.OffHost.User, dir})
+	testutil.Must(t, err)
+	f.write(sourceFile, string(saved), 0600)
+	testutil.Must(t, VerifyOffHostRestore(e, id))
+	testutil.Must(t, os.Rename(sourceFile, sourceFile+".absent"))
+	if err = VerifyOffHostRestore(e, id); err == nil || !strings.Contains(err.Error(), "source receipt") {
+		t.Fatal("accepted an unbound legacy receipt", err)
+	}
+	f.write(receipt, string(raw), 0600)
+	testutil.Must(t, VerifyOffHostRestore(e, id))
+	record.Operation = "local"
+	changed, err := json.Marshal(record)
+	testutil.Must(t, err)
+	f.write(receipt, string(changed), 0600)
+	if err = VerifyOffHostRestore(e, id); err == nil || !strings.Contains(err.Error(), "invalid off-host backup receipt") {
+		t.Fatal("accepted a different backup operation", err)
+	}
+	f.write(receipt, string(raw), 0600)
 	f.write(filepath.Join(e.Database.OffHost.Dir, id, "database.db"), "corrupted", 0600)
 	if err = VerifyOffHostRestore(e, id); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatal("corruption accepted", err)

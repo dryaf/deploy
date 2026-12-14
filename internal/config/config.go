@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	Simple       bool                   `yaml:"-" json:"-"`
 	AppName      string                 `yaml:"app_name"`
 	Deployment   DeploymentConfig       `yaml:"deployment"`
 	BinaryName   string                 `yaml:"binary_name"`
@@ -192,6 +193,10 @@ func Read(file, inventoryFile string) (Config, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return cfg, err
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) == nil && yamlFields(&doc, map[*yaml.Node]bool{})["name"] != nil {
+		return readSimple(file, inventoryFile, data, &doc)
 	}
 	if err := DecodeConfig(file, data, &cfg); err != nil {
 		return cfg, err

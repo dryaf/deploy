@@ -20,6 +20,8 @@ type Options struct {
 	JSON           bool
 	NonInteractive bool
 	Catalog        string
+	Recover        bool
+	Fenced         bool
 }
 
 type Invocation struct {
@@ -28,11 +30,19 @@ type Invocation struct {
 }
 
 func Parse(args []string, defaults Options) (Invocation, error) {
+	return parseInvocation(args, defaults, false)
+}
+
+func parseInvocation(args []string, defaults Options, grouped bool) (Invocation, error) {
 	v := Invocation{Operation: "apply", Options: defaults}
 	var words []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--recover":
+			v.Options.Recover = true
+		case arg == "--fenced":
+			v.Options.Fenced = true
 		case arg == "--dry-run":
 			v.Options.DryRun = true
 		case arg == "--json":
@@ -55,7 +65,7 @@ func Parse(args []string, defaults Options) (Invocation, error) {
 			}
 		case arg == "--servers":
 			i++
-			if i >= len(args) || strings.HasPrefix(args[i], "-") {
+			if i >= len(args) || args[i] == "" || strings.HasPrefix(args[i], "-") {
 				return v, fmt.Errorf("--servers requires a path")
 			}
 			v.Options.Inventory = args[i]
@@ -70,6 +80,27 @@ func Parse(args []string, defaults Options) (Invocation, error) {
 			words = append(words, arg)
 		}
 	}
+	if v.Options.Inventory == "" {
+		v.Options.Inventory = "server.yaml"
+	}
+	if grouped {
+		if len(words) == 0 || len(words) > 2 || v.Options.TestProvider != "" || v.Options.Recover || v.Options.Fenced {
+			return v, fmt.Errorf("usage: deploy workers <setup|check|configure|status> [SERVER] [--servers PATH] [--dry-run]")
+		}
+		v.Operation = words[0]
+		switch v.Operation {
+		case "setup", "check", "configure", "status":
+		default:
+			return v, fmt.Errorf("choose workers setup, check, configure, status or web")
+		}
+		if len(words) == 2 {
+			v.Server = words[1]
+			if !config.ValidInventoryName(v.Server) {
+				return v, fmt.Errorf("invalid worker host name")
+			}
+		}
+		return v, nil
+	}
 	if len(words) == 2 {
 		v.Operation = words[0]
 		v.Server = words[1]
@@ -81,14 +112,16 @@ func Parse(args []string, defaults Options) (Invocation, error) {
 	if !isShortOperation(v.Operation) || !config.ValidInventoryName(v.Server) {
 		return v, fmt.Errorf("invalid worker operation or server alias")
 	}
+	if v.Options.Recover || v.Options.Fenced {
+		if !v.Options.Recover || !v.Options.Fenced || (v.Operation != "apply" && v.Operation != "resume") {
+			return v, fmt.Errorf("recovery requires apply or resume with both --recover and --fenced; disable the former writer first")
+		}
+	}
 	if v.Options.TestProvider != "" && (v.Operation != "test" || !config.ValidInventoryName(v.Options.TestProvider)) {
 		return v, fmt.Errorf("--provider selects a configured destination only for notification-worker test")
 	}
 	if len(words) == 1 && isShortOperation(words[0]) {
 		return v, fmt.Errorf("operation requires a server; use apply SERVER for a reserved-name alias")
-	}
-	if v.Options.Inventory == "" {
-		v.Options.Inventory = "server.yaml"
 	}
 	return v, nil
 }
@@ -135,6 +168,7 @@ func Matches(args []string) bool {
 }
 
 type CLI struct {
+	everyday        bool      // Short human responses for the top-level commands.
 	LinkOutput      io.Writer // Explicit private display injection for controlled callers/tests.
 	BackupRemover   BackupRemover
 	BackupInstaller BackupInstaller
@@ -193,6 +227,16 @@ func (c CLI) Run(ctx context.Context, kind string, args []string, defaults Optio
 }
 
 func (c CLI) run(ctx context.Context, kind string, args []string, defaults Options) error {
+	if kind != "backup-worker" {
+		if defaults.Recover || defaults.Fenced {
+			return fmt.Errorf("--recover and --fenced require backup-worker")
+		}
+		for _, arg := range args {
+			if arg == "--recover" || arg == "--fenced" {
+				return fmt.Errorf("--recover and --fenced require backup-worker")
+			}
+		}
+	}
 	if kind == "notification-worker" && len(args) > 0 && (args[0] == "relink" || args[0] == "relink-resume") {
 		return c.runSignalRelink(ctx, args, defaults)
 	}
@@ -216,6 +260,13 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 	if err != nil {
 		return err
 	}
+	if v.Options.Recover {
+		d := inv.Servers[v.Server].Desired
+		if d == nil || d.Backup == nil || !config.WorkerEnabled(d.Backup.Enabled) || config.WorkerEnabled(d.Backup.Notifications.Enabled) {
+			return fmt.Errorf("declarative archive takeover requires enabled backup with notifications disabled; reporting recovery requires its separate handoff")
+		}
+		p.Actions = append([]string{"adopt the explicitly reconstructed archive after fencing the former writer; advance writer epoch and leave scheduling unqualified"}, p.Actions...)
+	}
 	if v.Options.TestProvider != "" {
 		n := inv.Servers[v.Server].Desired.Notification
 		if kind != "notification-worker" || n == nil {
@@ -238,6 +289,9 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 	}
 	if p.Omitted {
 		return c.reviewOmittedWorker(ctx, v, inv.Servers[v.Server], p)
+	}
+	if v.Operation == "status" {
+		return c.printStatuses(ctx, inv, v, []string{kind}, false)
 	}
 	if v.Operation == "qualify" && v.Options.NonInteractive {
 		return fmt.Errorf("missing_input: guided qualification requires operator observations; use status to list pending checks")
@@ -301,47 +355,16 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 	if v.Operation == "run" {
 		return c.requestBackupRun(ctx, v, inv, facts, p)
 	}
-	if v.Operation == "status" {
-		inspector, ok := c.Inspector.(StatusInspector)
-		if !ok {
-			return fmt.Errorf("target status inspection is unavailable")
-		}
-		observed, statusErr := inspector.Status(ctx, inv.Servers[v.Server], kind, *p.Paths)
-		if statusErr != nil {
-			return statusErr
-		}
-		p = ApplyStatus(p, observed)
-		if p.Artifacts != nil && p.Code == "admission_unverified" {
-			if c.Controller == nil {
-				c.Controller = SSHController{}
-			}
-			r := ControlRequest{Version: 1, Worker: kind, Server: v.Server, Action: "status", Facts: facts, Desired: *inv.Servers[v.Server].Desired, DesiredScope: p.DesiredScope, DesiredHash: p.DesiredHash}
-			if kind == "backup-worker" && (r.Desired.Backup.Notifications.Worker == "") {
-				r.Desired.Notification = nil
-			}
-			if kind == "backup-worker" {
-				r.Desired = backupDesired(r.Desired)
-				var e error
-				r.SourceTargets, e = declaredSourceTargets(inv, r.Desired)
-				if e != nil {
-					return e
-				}
-			}
-			result, e := c.Controller.Apply(ctx, inv.Servers[v.Server], p.Artifacts.Helper, r)
-			if e != nil {
-				return e
-			}
-			if v.Options.JSON {
-				return json.NewEncoder(c.Out).Encode(result)
-			}
-			return printControlResult(c.Out, v.Server, kind, result)
-		}
-		return PrintPlan(c.Out, p, v.Options.JSON)
-	}
 	if v.Operation == "plan" {
 		p, err = c.inspectPlan(ctx, v, inv, facts, p)
 		if err != nil {
 			return err
+		}
+		if c.everyday && !v.Options.JSON {
+			// Keep every planned action, change and warning visible for confirmation.
+			p.Paths = nil
+			p.State = strings.ReplaceAll(p.State, "_", " ")
+			p.Next = inventoryHint(p.Next, v.Options)
 		}
 		return PrintPlan(c.Out, p, v.Options.JSON)
 	}
@@ -370,7 +393,7 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 			}
 			return e
 		}
-		if err = printControlResult(c.Out, v.Server, kind, result); err != nil {
+		if err = c.showResult(v, kind, result); err != nil {
 			return err
 		}
 		return e
@@ -405,7 +428,7 @@ func (c CLI) run(ctx context.Context, kind string, args []string, defaults Optio
 				return writeErr
 			}
 		} else if result.State != "" {
-			if writeErr := printControlResult(c.Out, v.Server, kind, result); writeErr != nil {
+			if writeErr := c.showResult(v, kind, result); writeErr != nil {
 				return writeErr
 			}
 		}
@@ -452,6 +475,15 @@ func printControlResult(out io.Writer, server, kind string, result ControlResult
 		}
 	}
 	if b := result.Backup; b != nil {
+		if b.LatestAttempt != nil {
+			fmt.Fprintln(&body, " ", attemptSummary(b.LatestAttempt))
+		}
+		if b.LastSuccessfulRun != nil && (b.LatestAttempt == nil || b.LatestAttempt.State != "succeeded") {
+			fmt.Fprintln(&body, "  Last success", b.LastSuccessfulRun.Local().Format("2006-01-02 15:04 MST"))
+		}
+		if b.TimerState != "" {
+			fmt.Fprintln(&body, "  Timer", b.TimerState)
+		}
 		if b.ArchivePath != "" {
 			fmt.Fprintf(&body, "  Archive: %s\n", b.ArchivePath)
 		}

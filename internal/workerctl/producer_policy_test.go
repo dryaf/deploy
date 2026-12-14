@@ -15,7 +15,7 @@ import (
 func TestDeclaredBackupProducerPolicySurvivesUnboundEnrollment(t *testing.T) {
 	r, paths := bootstrapControlFixture(t)
 	required := false
-	policy := config.ProducerDeclaration{Required: &required, Routes: []string{"alerts"}, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 100000, MaxMessages: 321, PolicyHealth: true}
+	policy := config.ProducerDeclaration{Required: &required, Routes: []string{"alerts"}, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 100000, MaxMessages: 321, InteractiveContext: true, ContextKinds: []string{"incident"}}
 	r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": policy}
 	testutil.Must(t, directNotificationSupport(r.Desired))
 	input, err := CompileUnboundNotification(r.Desired, paths, r.Facts.Home, r.Inputs)
@@ -35,7 +35,7 @@ func TestDeclaredBackupProducerPolicySurvivesUnboundEnrollment(t *testing.T) {
 	testutil.Must(t, err)
 	next, err := compiled.Input.Resolve()
 	testutil.Must(t, err)
-	want := worker.Enrollment{Producer: p, Required: false, Routes: policy.Routes, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 100000, MaxMessages: 321, PolicyHealth: true}
+	want := worker.Enrollment{Producer: p, Required: false, Routes: policy.Routes, MaxSilenceSeconds: 180, MaxEvidenceSeconds: 100000, MaxMessages: 321, InteractiveContext: true, ContextKinds: []string{"incident"}}
 	if compiled.Input.Bootstrap || !reflect.DeepEqual(next.Worker.Producers, []worker.Enrollment{want}) {
 		t.Fatal("explicit producer policy lost", next.Worker.Producers)
 	}

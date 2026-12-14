@@ -29,6 +29,27 @@ func readDesiredFixture(t *testing.T, s string) (ServerInventory, error) {
 	return ReadInventory(testutil.WriteFixture(t, t.TempDir(), "server.yaml", s))
 }
 
+func TestWorkerDefaultSSHUser(t *testing.T) {
+	body := strings.ReplaceAll(minimalWorkers, "    user: deploy\n", "")
+	inv, err := readDesiredFixture(t, body)
+	if err != nil || inv.Servers["manager"].User != "deploy" || inv.Servers["vps-main"].User != "deploy" {
+		t.Fatal("missing user did not default to deploy", inv, err)
+	}
+	custom, err := readDesiredFixture(t, strings.Replace(minimalWorkers, "user: deploy", "user: pi", 1))
+	if err != nil || custom.Servers["manager"].User != "pi" {
+		t.Fatal("explicit user lost", err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(minimalWorkers, "user: deploy", "user: ''", 1),
+		strings.Replace(body, "vps.example.com", "raspberrypi.local", 1),
+		"version: 2\nservers:\n  app: {host: app.test}\n",
+	} {
+		if _, err := readDesiredFixture(t, invalid); err == nil {
+			t.Fatal("invalid inventory accepted", invalid)
+		}
+	}
+}
+
 func TestWorkerSourceRetirementDeclaration(t *testing.T) {
 	for _, value := range []string{"{old-source: decommissioned}", "{vps-main: still-active}", "{old-source: ''}", "{../old: invalid}", "{old-source: [invalid]}", "{old-source: \"line\\nbreak\"}"} {
 		yaml := strings.Replace(minimalWorkers, "sources: [vps-main]", "sources: [vps-main]\n      retire_sources: "+value, 1)
@@ -244,5 +265,40 @@ func TestWorkerDeclarationRetainsDomainSubjectTokens(t *testing.T) {
           backup: {producer: backup-worker, subjects: [source/database], led: green}`
 	if _, err := readDesiredFixture(t, strings.Replace(minimalWorkers, "providers: [telegram]", extra, 1)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkerDeclarationAbsentAndExplicitDefaults(t *testing.T) {
+	for _, targets := range []string{"", "      targets: []\n"} {
+		body := strings.Replace(minimalWorkers, "    backup_worker:", "    monitor_worker:\n      local: false\n      notifications: {enabled: false}\n"+targets+"    backup_worker:", 1)
+		inv, err := ParseInventory("server.yaml", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		workers := inv.Servers["manager"].Desired
+		m := workers.Monitor
+		if WorkerEnabled(m.Local) || WorkerEnabled(m.Notifications.Enabled) || m.Notifications.Worker != "manager" || !WorkerEnabled(workers.Backup.Notifications.Enabled) {
+			t.Fatal("explicit false or inferred worker lost", m)
+		}
+		if targets == "" && (len(m.Targets) != 1 || m.Targets[0] != "vps-main") || targets != "" && len(m.Targets) != 0 {
+			t.Fatal("unexpected inherited targets", m.Targets)
+		}
+	}
+}
+
+func TestWorkerTimeoutDefaultsAndDiagnostics(t *testing.T) {
+	b := new(BackupDeclaration)
+	if err := normalizeBackupDeclaration("server.yaml", b); err != nil {
+		t.Fatal(err)
+	}
+	want := WorkerTimeouts{Connect: "10s", Inventory: "30s", Snapshot: "5m", Transfer: "10m", Verify: "5m", ShutdownGrace: "10s"}
+	if b.Timeouts != want {
+		t.Fatal(b.Timeouts)
+	}
+	for _, name := range []string{"connect", "inventory", "snapshot", "transfer", "verify", "shutdown_grace"} {
+		body := strings.Replace(minimalWorkers, "sources: [vps-main]", "sources: [vps-main]\n      timeouts: {"+name+": bad}", 1)
+		if _, err := ParseInventory("server.yaml", []byte(body)); err == nil || !strings.Contains(err.Error(), "servers.manager: backup_worker: invalid timeouts."+name) {
+			t.Errorf("%s returned %v", name, err)
+		}
 	}
 }

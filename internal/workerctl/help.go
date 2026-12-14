@@ -31,6 +31,9 @@ Maintain:
   import       Read-only review of an existing installation
   adopt        Explicitly adopt a supported existing installation
   uninstall    Remove owned services/access; retain archives and audit history
+  apply --recover --fenced
+               Take over a reconstructed archive with notifications disabled;
+               requires the former writer to be fenced first
 
 Omitting COMMAND means apply. Read the supported stop/update sequence before
 changing activity or shared policy. Snapshot list/pull/restore and specialist
@@ -83,6 +86,6 @@ Signal linking stays in the private terminal flow. Guide: docs/workers/signal.md
 	default:
 		return fmt.Errorf("unknown worker help topic")
 	}
-	_, err = io.WriteString(out, body+"\nFor combined setup: deploy workers setup SERVER\nFor a read-only Pi web view: deploy workers web SERVER\nLocal recovery/specialist commands: deploy help advanced\n")
+	_, err = io.WriteString(out, body+"\nFor combined setup: deploy workers setup [SERVER]\nFor a read-only Pi web view: deploy workers web [SERVER]\nLocal recovery/specialist commands: deploy help advanced\n")
 	return err
 }

@@ -20,16 +20,7 @@ func (i managedInstaller) probeTelegramRenewal(ctx context.Context, d *safefs.Di
 }
 
 func (i managedInstaller) requireTelegramRenewalCapability(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.telegramProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-telegram-renewal-probe")
-		}
-	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe("__managed-telegram-renewal-probe", i.telegramProbe).checkPair(ctx, d, m)
 }
 
 func (i managedInstaller) prepareTelegramRenewal(ctx context.Context, root string) (ManagedManifest, error) {

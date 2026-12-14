@@ -15,7 +15,10 @@ servers:
     ssh_known_hosts: ~/.ssh/known_hosts
 ```
 
-In an application's `deploy.yaml`, reference that name:
+Version 3 defaults to SSH user `deploy` and port 22 when omitted. Set each
+explicitly where needed. Version 2 still requires the user.
+
+In an application's full `deploy.yaml`, reference that name:
 
 ```yaml
 environments:
@@ -34,6 +37,12 @@ Server-only commands use `./server.yaml`. `--servers PATH` selects another file;
 there is no parent-directory search or inventory merging. Relative SSH paths
 resolve against the inventory; `~` means the operator's home. Worker storage paths
 resolve on the target as described in [worker paths](../workers/paths.md).
+
+When you use `deploy --servers hosts.yml init`, the compact application records
+`inventory: hosts.yml`. Use the same inventory for subsequent commands, for
+example `deploy --servers hosts.yml release --dry-run`. Deploy rejects a different
+inventory even if it has the same server alias. Update the recorded path if you
+move the inventory. The default `server.yaml` needs no extra setting.
 
 Version-2 inventories and legacy inline application SSH settings remain supported.
 `server init` currently creates a version-2 inventory. To review a version-3

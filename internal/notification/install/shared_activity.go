@@ -216,18 +216,7 @@ func (i managedInstaller) setSharedActivityService(ctx context.Context, root, ex
 }
 
 func (i managedInstaller) probeSharedActivity(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.sharedActivityProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-shared-activity-probe")
-		}
-	}
-	for _, binary := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, binary.name, binary.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-shared-activity-probe", i.sharedActivityProbe).checkPair(ctx, d, m)
 }
 
 // ReviewSharedActivityCapabilities is read-only and must precede dependency effects.

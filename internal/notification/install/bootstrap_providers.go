@@ -85,16 +85,5 @@ func (i managedInstaller) requireBootstrapProvidersCapability(ctx context.Contex
 	if operation != "bootstrap-providers" {
 		return nil
 	}
-	probe := i.bootstrapProvidersProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-bootstrap-providers-probe")
-		}
-	}
-	for _, binary := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, binary.name, binary.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-bootstrap-providers-probe", i.bootstrapProvidersProbe).checkPair(ctx, d, m)
 }

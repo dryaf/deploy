@@ -104,15 +104,17 @@ func TestVMCrashPrepare(t *testing.T) {
 	c := config.Config{AppName: "deploy-vm", Deployment: config.DeploymentConfig{Mode: mode}, Artifacts: config.ArtifactsConfig{Include: []string{"version.txt"}}}
 	if mode == config.ModeImage {
 		r := integrationRunner{}
-		pulled, err := r.SSH(config.Environment{}, "podman pull --quiet docker.io/library/nginx:1.28-alpine")
+		pulled, err := r.SSH(config.Environment{}, "podman pull --quiet localhost:5000/todo:a")
 		if err != nil {
 			t.Fatal(err)
 		}
-		image, err = r.SSH(config.Environment{}, "podman image inspect --format '{{index .RepoDigests 0}}' "+transport.ShellQuote(strings.TrimSpace(pulled)))
+		digest, err := r.SSH(config.Environment{}, "podman image inspect --format '{{.Digest}}' "+transport.ShellQuote(strings.TrimSpace(pulled)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		image = strings.TrimSpace(image)
+		// Previous crash scenarios add local retention tags to this image.
+		// Pin the repository that actually served it.
+		image = "localhost:5000/todo@" + strings.TrimSpace(digest)
 		internalPort = 80
 	} else {
 		c.BinaryName = "server"

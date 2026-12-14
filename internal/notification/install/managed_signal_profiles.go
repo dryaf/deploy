@@ -254,20 +254,11 @@ func (i managedInstaller) probeSignalProfiles(ctx context.Context, d *safefs.Dir
 	if m.SignalProfiles == nil {
 		return nil
 	}
-	probe := i.signalProfilesProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			capability := "__managed-signal-profiles-probe"
-			if m.SignalProfiles.Conversations {
-				capability = "__managed-signal-conversations-probe"
-			}
-			return probeManagedCapability(ctx, d, name, hash, capability)
-		}
+	capability := "__managed-signal-profiles-probe"
+	if m.SignalProfiles.Conversations {
+		capability = "__managed-signal-conversations-probe"
 	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe(capability, i.signalProfilesProbe).checkPair(ctx, d, m)
 }
 
 func reviewSignalProfilesInput(spec ManagedSpec, raw []byte) error {

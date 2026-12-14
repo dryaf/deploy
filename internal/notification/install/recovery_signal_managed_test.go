@@ -37,6 +37,7 @@ func testManagedSignalRepeatedRecovery(t *testing.T, configure func(*ManagedSpec
 		installer.signalProbe, installer.signalProfilesProbe, installer.deliveryProbe, installer.deliveryRecoveryProbe, installer.commandProbe, installer.commandRecoveryProbe, installer.nextRecoveryProbe = nil, nil, nil, nil, nil, nil, nil
 	}
 	for epoch := 2; epoch <= 3; epoch++ {
+		t.Logf("Signal recovery epoch %d: activate, snapshot and fence retained ownership", epoch)
 		active, err := installer.prepareDelivery(ctx, "activate-delivery", spec.Root, protocol.Hash(m), protocol.Hash(qualification), false)
 		if err != nil {
 			t.Fatal(err)
@@ -106,6 +107,7 @@ func testManagedSignalRepeatedRecovery(t *testing.T, configure func(*ManagedSpec
 			t.Fatal("handoff input", err)
 		}
 		svc := managedSignalRecoveryService{ref: ref, manager: signalInstaller.manager, probe: func(context.Context, *safefs.Directory, string, string, string) error { return nil }}
+		t.Logf("Signal recovery epoch %d: verify published cursor and install next relay", epoch)
 		installed, status, err := InstallNextSignalRecoveryWithService(ctx, c, request, previous.Endpoint.Spec.Recovery, svc)
 		if err != nil {
 			t.Fatal("install next", err)
@@ -160,6 +162,7 @@ func testManagedSignalRepeatedRecovery(t *testing.T, configure func(*ManagedSpec
 				return nil
 			}
 		}
+		t.Logf("Signal recovery epoch %d: adopt and requalify next installation", epoch)
 		after, err := installer.prepare(ctx, "adopt-recovery", spec)
 		installer.fault = nil
 		if configure == nil {
@@ -195,6 +198,7 @@ func testManagedSignalRepeatedRecovery(t *testing.T, configure func(*ManagedSpec
 		}
 		qualification = *statusRecord.Record
 	}
+	t.Log("Signal recovery: verify final delivery/command activation and retained ancestry")
 	final, err := installer.prepareDelivery(ctx, "activate-delivery", spec.Root, protocol.Hash(m), protocol.Hash(qualification), false)
 	if err != nil {
 		t.Fatal("activate final", err)

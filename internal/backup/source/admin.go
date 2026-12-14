@@ -95,6 +95,9 @@ func enrollSourceWorker(home string, request SourceEnrollmentRequest) (SourceEnr
 		if err != nil || public.Type() != ssh.KeyAlgoED25519 || len(options) > 0 || len(bytes.TrimSpace(rest)) > 0 {
 			return result, fmt.Errorf("enrollment requires exactly one bare Ed25519 public key")
 		}
+		if request.Operation == "rotate" && (request.Previous == "" || request.Previous == ssh.FingerprintSHA256(public)) {
+			return result, fmt.Errorf("rotation requires a different source key")
+		}
 	}
 	homeDir, err := safefs.Open(home)
 	if err != nil {

@@ -27,20 +27,11 @@ type deliveryProviderLifecycle struct {
 	pause           func(context.Context, install.DeliveryPauseRequest) (install.ManagedManifest, error)
 	inspectRotate   func(context.Context, install.ManagedSpec, string) (install.ManagedManifest, bool, error)
 	rotate          func(context.Context, install.ManagedSpec, string) (install.ManagedManifest, error)
-	scope           func(context.Context, string, backup.VerificationNotificationScopeChange, []string, func(backup.ProducerReservation) (string, error)) (string, error)
+	scope           deliveryScopeChange
 	scopeInspect    func(string, string, string, string) (string, bool, error)
 	inputs          func(context.Context, ControlRequest, ResolvedPaths, *safefs.Directory, OperationJournal) error
 	delivery        notificationDeliveryLifecycle
 	boundary        func(string) error
-}
-
-func defaultDeliveryProviders(helper string) deliveryProviderLifecycle {
-	return deliveryProviderLifecycle{backupReview: backup.InspectSetupPolicy, inspect: install.InspectRetainedInstallation, review: install.ReviewDeliveryProviderRotation, inspectPause: install.InspectDeliveryPause, pause: install.EnsureDeliveryPause, inspectRotate: install.InspectPausedDeliveryProvider, rotate: install.RotatePausedDeliveryProvider, scope: backup.ReconcileDeliveryProviderScope, scopeInspect: backup.InspectRetainedDeliveryPolicyScope, inputs: verifyRequalificationInputs, delivery: defaultNotificationDelivery(), nativeResume: func(ctx context.Context, r ControlRequest, p ResolvedPaths) error {
-		return resumeCompletedSignalChild(ctx, r, p, helper, os.Getenv("DEPLOY_CONTROL_SIGNAL_ARTIFACT"), defaultSignalSetupLifecycle())
-	}}
-}
-func deliveryProviderJournal(j OperationJournal) bool {
-	return j.Pins.Action == "apply" && len(j.Children) == 1 && (j.Children[0].Name == "notification-command-provider" || j.Children[0].Name == "notification-command-destination" || j.Children[0].Name == "notification-command-routes" || j.Children[0].Name == "notification-command-derived-freshness" || j.Children[0].Name == "notification-command-report-route" || j.Children[0].Name == "notification-command-report-route-declaration" || j.Children[0].Name == "notification-delivery-report-route" || j.Children[0].Name == "notification-delivery-report-route-declaration" || j.Children[0].Name == "notification-command-producer" || j.Children[0].Name == "notification-command-declaration" || j.Children[0].Name == "notification-command-freshness" || j.Children[0].Name == "notification-command-limits" || j.Children[0].Name == "notification-delivery-derived-freshness" || j.Children[0].Name == "notification-delivery-providers" || j.Children[0].Name == "notification-delivery-limits" || j.Children[0].Name == "notification-delivery-producer" || j.Children[0].Name == "notification-delivery-routes" || j.Children[0].Name == "notification-delivery-destination" || j.Children[0].Name == "notification-delivery-provider-enrollment" || j.Children[0].Name == "notification-delivery-declaration")
 }
 
 type deliveryProviderIntent struct {
@@ -83,58 +74,22 @@ func validateDeliveryProviderIntent(v deliveryProviderIntent) error {
 	}
 	paused := v.Before
 	paused.Mode, paused.DeliveryActivation = "verification", nil
-	if isCommandDeliveryPolicy(v.Kind) && isDeliveryDeclaration(v.Kind) {
-		if string(v.BeforeRuntime) != string(v.AfterRuntime) {
-			return fmt.Errorf("command declaration changed retained runtime bytes")
-		}
-		paused.Commands = nil
-		return install.ValidateCommandDeliveryDeclaration(paused, before, after)
-	}
-	if isCommandDeliveryPolicy(v.Kind) {
-		paused.Commands = nil
-		if commandProviderPolicy(v.Kind) {
-			if v.Kind == "command-destination" {
-				return install.ValidatePausedCommandDeliveryDestination(paused, before, after)
-			}
-			return install.ValidatePausedCommandDeliveryProviders(paused, before, after)
-		}
-		if v.Kind == "command-routes" {
-			return install.ValidatePausedCommandDeliveryRoutes(paused, before, after)
-		}
-		if v.Kind == "command-producer" || v.Kind == "command-report-route" {
-			return install.ValidatePausedCommandDeliveryProducerPolicy(paused, before, after)
-		}
-		if v.Kind == "command-freshness" || v.Kind == "command-derived-freshness" {
-			return install.ValidatePausedCommandDeliveryFreshness(paused, before, after)
-		}
-		return install.ValidatePausedCommandDeliveryLimits(paused, before, after)
-	}
-	if v.Kind == "limits" {
-		return install.ValidatePausedDeliveryLimits(paused, before, after)
-	}
-	if isDeliveryDeclaration(v.Kind) {
-		if string(v.BeforeRuntime) != string(v.AfterRuntime) {
-			return fmt.Errorf("declaration continuation changed retained runtime bytes")
-		}
-		return install.ValidatePausedDeliveryDeclaration(paused, before, after)
-	}
-	if v.Kind == "provider-enrollment" {
-		return install.ValidatePausedDeliveryProviderEnrollment(paused, before, after)
-	}
-	if v.Kind == "destination" {
-		return install.ValidatePausedDeliveryDestination(paused, before, after)
-	}
-	if v.Kind == "routes" {
-		return install.ValidatePausedDeliveryRoutes(paused, before, after)
-	}
-	if v.Kind == "producer" || v.Kind == "derived-freshness" || v.Kind == "report-route" {
-		return install.ValidatePausedDeliveryProducerPolicy(paused, before, after)
-	}
-	if v.Kind != "" {
+	p, ok := deliveryPolicyByKind[v.Kind]
+	if !ok {
 		return fmt.Errorf("unknown delivery policy intent")
 	}
-	return install.ValidateDeliveryProviderRotation(paused, before, after)
+	if p.change.Commands() {
+		paused.Commands = nil
+	}
+	if p.change.Declaration() && string(v.BeforeRuntime) != string(v.AfterRuntime) {
+		if p.change.Commands() {
+			return fmt.Errorf("command declaration changed retained runtime bytes")
+		}
+		return fmt.Errorf("declaration continuation changed retained runtime bytes")
+	}
+	return p.change.Validate(paused, before, after)
 }
+
 func deliveryProviderPredecessor(d *safefs.Directory, j OperationJournal) (OperationJournal, error) {
 	var prior OperationJournal
 	if validateOperationJournal(j) != nil || !deliveryProviderJournal(j) {
@@ -254,8 +209,13 @@ func verifyDeliveryProviderReceipt(d *safefs.Directory, j OperationJournal, m in
 	return verifyMappingScope(d, j, inspect)
 }
 
-func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string, l deliveryProviderLifecycle) (ControlResult, bool, error) {
+func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string, policies ...deliveryProviderLifecycle) (ControlResult, bool, error) {
 	result := ControlResult{Version: 1}
+	for _, l := range policies {
+		if _, ok := deliveryPolicyByKind[l.kind]; !ok {
+			return result, true, fmt.Errorf("unknown delivery policy %q", l.kind)
+		}
+	}
 	d, err := safefs.Open(p.Control)
 	if errors.Is(err, os.ErrNotExist) {
 		return result, false, nil
@@ -273,24 +233,28 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 	if validateOperationJournal(current) != nil {
 		return result, true, fmt.Errorf("invalid delivery provider coordinator")
 	}
-	if commandDeliveryPolicyJournal(current) && current.Complete && isCommandDeliveryPolicy(l.kind) {
-		return result, false, nil
-	}
-	if current.Complete && deliveryDeclarationJournal(current) && !isCommandDeliveryPolicy(l.kind) && deliveryProviderKind(current) == l.kind && current.Pins.DesiredHash == r.DesiredHash {
-		before, e := readDeliveryPolicyDeclaration(d, current, l.kind)
-		if e != nil {
-			return result, true, e
-		}
-		oldFull, e := before.Fingerprint()
-		if e != nil {
-			return result, true, e
-		}
-		newFull, e := r.Desired.Fingerprint()
-		if e != nil {
-			return result, true, e
-		}
-		if oldFull != newFull {
-			return continueEquivalentDeclaration(ctx, r, p, d, current, before, l)
+
+	pinned := deliveryProviderKind(current)
+	if current.Complete && deliveryDeclarationJournal(current) && !isCommandDeliveryPolicy(pinned) && current.Pins.DesiredHash == r.DesiredHash {
+		for _, l := range policies {
+			if l.kind != pinned {
+				continue
+			}
+			before, e := readDeliveryPolicyDeclaration(d, current, l.kind)
+			if e != nil {
+				return result, true, e
+			}
+			oldFull, e := before.Fingerprint()
+			if e != nil {
+				return result, true, e
+			}
+			newFull, e := r.Desired.Fingerprint()
+			if e != nil {
+				return result, true, e
+			}
+			if oldFull != newFull {
+				return continueEquivalentDeclaration(ctx, r, p, d, current, before, l)
+			}
 		}
 	}
 	completedDeclarationChanged := deliveryDeclarationJournal(current) && current.Complete && current.Pins.DesiredHash != r.DesiredHash
@@ -313,12 +277,73 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 		completedDeclarationChanged = completedDeclarationChanged || full != retainedFull
 	}
 	retry := deliveryProviderJournal(current) && !completedDeclarationChanged
-	if retry && deliveryProviderKind(current) != l.kind {
-		return result, false, nil
+
+	// Command history may bind a different backup declaration. Cache the
+	// comparison only within one authority and before any domain effects.
+	var before config.DesiredWorkers
+	var loaded, command bool
+	for i, l := range policies {
+		if commandDeliveryPolicyJournal(current) && current.Complete && isCommandDeliveryPolicy(l.kind) {
+			continue
+		}
+		if retry {
+			if pinned != l.kind {
+				continue
+			}
+			return applyDeliveryPolicy(ctx, r, p, helper, l, d, current, true, config.DesiredWorkers{})
+		}
+		if !deliveryPolicyCandidate(current, l.kind) {
+			continue
+		}
+		if !loaded || command != isCommandDeliveryPolicy(l.kind) {
+			before, err = readDeliveryPolicyDeclaration(d, current, l.kind)
+			if err != nil {
+				return result, true, err
+			}
+			loaded, command = true, isCommandDeliveryPolicy(l.kind)
+		}
+		if !deliveryPolicyChanged(l.kind, before, r.Desired) {
+			continue
+		}
+		policy, handled, e := applyDeliveryPolicy(ctx, r, p, helper, l, d, current, false, before)
+		if handled || e != nil || i == len(policies)-1 {
+			return policy, handled, e
+		}
+		// A runtime review can decline a declaration-only or destination edit.
+		// Re-read the coordinator before another adapter can perform effects.
+		return reconcileDeliveryProviders(ctx, r, p, helper, policies[i+1:]...)
 	}
-	if !retry && !deliveryPolicyCandidate(current, l.kind) {
-		return result, false, nil
+	return result, false, nil
+}
+
+func deliveryPolicyChanged(kind string, before, after config.DesiredWorkers) bool {
+	if isDeliveryDeclaration(kind) && validateDeliveryPolicyDeclaration(before, after, kind) != nil {
+		return false
 	}
+	switch {
+	case kind == "routes" || kind == "command-routes":
+		return !reflect.DeepEqual(before.Notification.Routes, after.Notification.Routes)
+	case kind == "command-producer" && validateDeliveryPolicyDeclaration(before, after, "command-freshness") == nil:
+		return false
+	case kind == "producer" || kind == "command-freshness" || kind == "command-producer" || kind == "command-declaration":
+		return !reflect.DeepEqual(before.Notification.Producers, after.Notification.Producers)
+	case kind == "limits" || kind == "command-limits":
+		return before.Notification.Limits != after.Notification.Limits
+	case commandProviderPolicy(kind) || kind == "" || kind == "destination" || kind == "provider-enrollment":
+		return !reflect.DeepEqual(before.Notification.Providers, after.Notification.Providers)
+	case reportRoutePolicy(kind):
+		return before.Backup != nil && after.Backup != nil && before.Backup.Notifications.Route != after.Backup.Notifications.Route
+	case derivedFreshnessPolicy(kind):
+		_, explicit := before.Notification.Producers["backup-worker"]
+		return !explicit && before.Backup != nil && after.Backup != nil && before.Backup.Freshness != after.Backup.Freshness
+	default:
+		return true
+	}
+}
+
+func applyDeliveryPolicy(ctx context.Context, r ControlRequest, p ResolvedPaths, helper string, l deliveryProviderLifecycle, d *safefs.Directory, current OperationJournal, retry bool, before config.DesiredWorkers) (ControlResult, bool, error) {
+	result := ControlResult{Version: 1}
+	var err error
 	if retry && isCommandDeliveryPolicy(l.kind) {
 		full, e := r.Desired.Fingerprint()
 		if e != nil || full != current.Pins.Artifacts["command-backup-policy"] {
@@ -331,26 +356,10 @@ func reconcileDeliveryProviders(ctx context.Context, r ControlRequest, p Resolve
 		if err != nil {
 			return result, true, err
 		}
-	}
-	before, err := readDeliveryPolicyDeclaration(d, prior, l.kind)
-	if err != nil {
-		return result, true, err
-	}
-	if !retry && isDeliveryDeclaration(l.kind) && validateDeliveryPolicyDeclaration(before, r.Desired, l.kind) != nil {
-		return result, false, nil
-	}
-	_, explicitProducer := before.Notification.Producers["backup-worker"]
-	if !retry && l.kind == "command-producer" && validateDeliveryPolicyDeclaration(before, r.Desired, "command-freshness") == nil {
-		return result, false, nil
-	}
-	if !retry && derivedFreshnessPolicy(l.kind) && (explicitProducer || before.Backup == nil || r.Desired.Backup == nil || before.Backup.Freshness == r.Desired.Backup.Freshness) {
-		return result, false, nil
-	}
-	if !retry && ((l.kind == "routes" || l.kind == "command-routes") && reflect.DeepEqual(before.Notification.Routes, r.Desired.Notification.Routes) || (l.kind == "producer" || l.kind == "command-freshness" || l.kind == "command-producer" || l.kind == "command-declaration") && reflect.DeepEqual(before.Notification.Producers, r.Desired.Notification.Producers) || (l.kind == "limits" || l.kind == "command-limits") && before.Notification.Limits == r.Desired.Notification.Limits || (commandProviderPolicy(l.kind) || l.kind == "" || l.kind == "destination" || l.kind == "provider-enrollment") && reflect.DeepEqual(before.Notification.Providers, r.Desired.Notification.Providers)) {
-		return result, false, nil
-	}
-	if !retry && reportRoutePolicy(l.kind) && (before.Backup == nil || r.Desired.Backup == nil || before.Backup.Notifications.Route == r.Desired.Backup.Notifications.Route) {
-		return result, false, nil
+		before, err = readDeliveryPolicyDeclaration(d, prior, l.kind)
+		if err != nil {
+			return result, true, err
+		}
 	}
 	if !prior.Complete || r.DesiredScope != 1 || prior.Pins.DesiredScope != 1 || prior.Pins.UID != r.Facts.UID || prior.Pins.Home != r.Facts.Home || prior.Pins.Worker != r.Worker || prior.Pins.Artifacts["helper"] != r.HelperSHA256 || prior.Pins.Installations["notification-worker"] != p.Installation || prior.Pins.Installations["state"] != p.State || prior.Pins.Installations["runtime"] != p.Runtime {
 		return result, true, fmt.Errorf("credential rotation requires unchanged target, paths and helper")
@@ -748,59 +757,7 @@ type deliveryProviderStep struct {
 }
 
 func (s *deliveryProviderStep) Name() string {
-	switch s.intent.Kind {
-	case "command-provider":
-		return "notification-command-provider"
-	case "command-destination":
-		return "notification-command-destination"
-	case "command-routes":
-		return "notification-command-routes"
-	case "command-derived-freshness":
-		return "notification-command-derived-freshness"
-	case "command-report-route":
-		return "notification-command-report-route"
-	case "command-report-route-declaration":
-		return "notification-command-report-route-declaration"
-	case "report-route":
-		return "notification-delivery-report-route"
-	case "report-route-declaration":
-		return "notification-delivery-report-route-declaration"
-	}
-
-	if s.intent.Kind == "command-declaration" {
-		return "notification-command-declaration"
-	}
-	if s.intent.Kind == "command-producer" {
-		return "notification-command-producer"
-	}
-	if s.intent.Kind == "command-freshness" {
-		return "notification-command-freshness"
-	}
-	if isCommandDeliveryPolicy(s.intent.Kind) {
-		return "notification-command-limits"
-	}
-	if s.intent.Kind == "derived-freshness" {
-		return "notification-delivery-derived-freshness"
-	}
-	if s.intent.Kind == "declaration" {
-		return "notification-delivery-declaration"
-	}
-	if s.intent.Kind == "provider-enrollment" {
-		return "notification-delivery-provider-enrollment"
-	}
-	if s.intent.Kind == "destination" {
-		return "notification-delivery-destination"
-	}
-	if s.intent.Kind == "routes" {
-		return "notification-delivery-routes"
-	}
-	if s.intent.Kind == "producer" {
-		return "notification-delivery-producer"
-	}
-	if s.intent.Kind == "limits" {
-		return "notification-delivery-limits"
-	}
-	return "notification-delivery-providers"
+	return deliveryPolicyByKind[s.intent.Kind].child
 }
 func (s *deliveryProviderStep) runtimeName(op string) string {
 	return "delivery-providers-" + op + "-runtime.json"

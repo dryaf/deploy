@@ -35,6 +35,14 @@ type backupQualificationBindingRecord struct {
 }
 
 func backupQualificationBinding(j WorkerSetupJournal, c WorkerInstallation) (string, error) {
+	inputs, err := backupQualificationInputs(c)
+	if err != nil {
+		return "", err
+	}
+	return backupQualificationHash(j, c, inputs), nil
+}
+
+func backupQualificationInputs(c WorkerInstallation) (map[string]string, error) {
 	inputs := map[string]string{}
 	paths := map[string]string{"backup_monitor": c.Policy.Monitoring.BackupPingURLFile, "delivery_monitor": c.Policy.Monitoring.DailyDeliveryPingURLFile}
 	if p := c.Policy.Notifications.Telegram; p != nil {
@@ -46,20 +54,31 @@ func backupQualificationBinding(j WorkerSetupJournal, c WorkerInstallation) (str
 		}
 		value, err := notification.ReadWorkerSecret(path)
 		if err != nil {
-			return "", fmt.Errorf("backup qualification private input unavailable: %s", name)
+			return nil, fmt.Errorf("backup qualification private input unavailable: %s", name)
 		}
 		inputs[name] = notify.Hash(value)
 	}
+	return inputs, nil
+}
+
+func backupQualificationHash(j WorkerSetupJournal, c WorkerInstallation, inputs map[string]string) string {
 	binding := notify.Hash(struct {
 		Setup        string
 		Declaration  *SetupDeclaration
 		Runtime      WorkerInstallation
 		Keys, Inputs map[string]string
 	}{j.ID, j.Declaration, c, j.SourceKeys, inputs})
+	// Revision zero preserves bindings made before setup revisions existed.
+	if j.ActivationRevision != 0 {
+		binding = notify.Hash(struct {
+			Policy   string
+			Revision uint64
+		}{binding, j.ActivationRevision})
+	}
 	if j.Activity != nil && j.Activity.Version == 2 && j.Activity.Setup == j.RequestHash {
 		binding = notify.Hash(struct{ Policy, Activity string }{binding, notify.Hash(*j.Activity)})
 	}
-	return binding, nil
+	return binding
 }
 
 // QualifyDeclaredWorker records operator observations only. The target creates
@@ -70,16 +89,40 @@ func QualifyDeclaredWorker(ctx context.Context, home, desired, helper, action st
 		if err := requireDeclaredSourceTargets(c, targets); err != nil {
 			return err
 		}
-		if e := requireNoPendingDeclaredActivation(state); e != nil {
+		pending, proof, e := pendingActivationEvidence(state, j, c, observed)
+		if e != nil {
 			return e
 		}
 		if observed.Installation != "staged-awaiting-qualification" {
 			return fmt.Errorf("qualification requires a staged installation; inspect the active worker before changing its evidence")
 		}
+		now := time.Now().UTC()
+		if pending != nil && currentBackupQualification(proof, c, now) {
+			// A lost commit reply may replay only the already recorded session.
+			var draft backupQualificationDraft
+			if action != "commit" || state.get("qualification_draft", &draft) != nil || !draft.Recorded || observation.Session != draft.ID {
+				return fmt.Errorf("finish the pending declared activation before replacing current qualification")
+			}
+		}
 		return backupTransferTx(ctx, state, func(tx *sql.Tx) error {
-			var e error
-			out, e = backupQualificationDraftTx(tx, j, c, action, observation, time.Now().UTC())
-			return e
+			out, e = backupQualificationDraftTx(tx, j, c, action, observation, now)
+			if e != nil || pending == nil || action != "commit" {
+				return e
+			}
+			// A partial renewal still fails activation. Publish its proof and
+			// the matching intent together so a retry can continue the draft.
+			var renewed backupQualificationBindingRecord
+			if e = backupEvaluationMeta(tx, "qualification_binding", &renewed); e != nil {
+				return e
+			}
+			if renewed.Proof == pending.Proof {
+				return nil
+			}
+			if e = storeBackupEvaluationMeta(tx, "declared_activation_history/"+pending.Proof, *pending); e != nil {
+				return e
+			}
+			pending.Proof = renewed.Proof
+			return storeBackupEvaluationMeta(tx, "declared_activation", *pending)
 		})
 	})
 	return
@@ -237,8 +280,10 @@ func currentBackupQualification(proof WorkerQualification, c WorkerInstallation,
 }
 
 func backupQualificationMatches(proof WorkerQualification, c WorkerInstallation, now time.Time) bool {
-	if proof.Schema != 1 || proof.WorkerID != c.WorkerID || proof.ArchiveID != c.ArchiveID || proof.ConfigHash != c.ConfigHash || proof.WorkerImage != c.Image || proof.Architecture != runtime.GOARCH || proof.CheckedAt.IsZero() || now.Before(proof.CheckedAt) || now.Sub(proof.CheckedAt) > 7*24*time.Hour {
-		return false
-	}
-	return true
+	return backupQualificationForInstallation(proof, c) && !now.Before(proof.CheckedAt) && now.Sub(proof.CheckedAt) <= 7*24*time.Hour
+}
+
+func backupQualificationForInstallation(proof WorkerQualification, c WorkerInstallation) bool {
+	return proof.Schema == 1 && proof.WorkerID == c.WorkerID && proof.ArchiveID == c.ArchiveID &&
+		proof.ConfigHash == c.ConfigHash && proof.WorkerImage == c.Image && proof.Architecture == runtime.GOARCH && !proof.CheckedAt.IsZero()
 }

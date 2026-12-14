@@ -65,10 +65,7 @@ func (c CLI) activateBackup(ctx context.Context, v Invocation, inv config.Server
 	if c.Controller == nil {
 		c.Controller = SSHController{}
 	}
-	r := ControlRequest{Version: 1, Worker: "backup-worker", Server: v.Server, Action: "activate", Facts: facts, Desired: *inv.Servers[v.Server].Desired, DesiredScope: p.DesiredScope, DesiredHash: p.DesiredHash}
-	if r.Desired.Backup.Notifications.Worker == "" {
-		r.Desired.Notification = nil
-	}
+	r := ControlRequest{Version: 1, Worker: "backup-worker", Server: v.Server, Action: "activate", Facts: facts, Desired: backupDesired(*inv.Servers[v.Server].Desired), DesiredScope: p.DesiredScope, DesiredHash: p.DesiredHash}
 	targets, err := declaredSourceTargets(inv, r.Desired)
 	if err != nil {
 		return err
@@ -84,5 +81,5 @@ func (c CLI) activateBackup(ctx context.Context, v Invocation, inv config.Server
 	if v.Options.JSON {
 		return json.NewEncoder(c.Out).Encode(result)
 	}
-	return printControlResult(c.Out, v.Server, "backup-worker", result)
+	return c.showResult(v, "backup-worker", result)
 }

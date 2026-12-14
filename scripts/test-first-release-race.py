@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from test_progress import run_go
+
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location('gate', Path(__file__).with_name('check-first-release-results.py'))
 gate = importlib.util.module_from_spec(spec)
@@ -16,6 +18,8 @@ spec.loader.exec_module(gate)
 
 def run(evidence, only=None):
     evidence.mkdir(parents=True, exist_ok=True)
+    environment = dict(os.environ)
+    environment.setdefault('GOMAXPROCS', '4')
     commands = []
     if only is None or only == 'packages':
         packages = subprocess.check_output(['go', 'list', './...'], text=True).splitlines()
@@ -37,12 +41,7 @@ def run(evidence, only=None):
         ]
         for filename, command in stages:
             print(json.dumps({'profile': 'race-part', 'command': command, 'log': str(evidence / filename)}), flush=True)
-            with (evidence / filename).open('w') as log:
-                environment = dict(os.environ)
-                environment.setdefault('GOMAXPROCS', '4')
-                result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
-            if result.returncode:
-                raise SystemExit(result.returncode)
+            run_go(command, evidence / filename, env=environment)
         with (evidence / 'race.jsonl').open('w') as combined:
             for filename, _ in stages:
                 with (evidence / filename).open() as part:
@@ -58,15 +57,7 @@ def run(evidence, only=None):
         commands.append((profile, ['go', 'test', '-race', '-json', '-timeout=90m', '-run', pattern, package], profile + '-race.jsonl'))
     for profile, command, name in commands:
         print(json.dumps({'profile': profile, 'command': command, 'log': str(evidence / name)}), flush=True)
-        with (evidence / name).open('w') as log:
-            # Avoid hundreds of race-instrumented scheduler threads competing
-            # with the SQL/crash fixtures on large build hosts. Explicit caller
-            # choices are retained; four matches the intended Pi target.
-            environment = dict(os.environ)
-            environment.setdefault('GOMAXPROCS', '4')
-            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
-        if result.returncode:
-            raise SystemExit(result.returncode)
+        run_go(command, evidence / name, env=environment)
         with (evidence / name).open() as log:
             count = gate.audit(log, profile)
         print(f'{profile}: {count} mandatory results passed.', flush=True)

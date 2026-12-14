@@ -21,6 +21,17 @@ class SignalBuildInputs(unittest.TestCase):
         self.cached = self.cache / self.sha
         self.url = "https://invalid.example/not-a-real-download"
 
+    def test_offline_go_environment_overrides_network_settings(self):
+        with patch.dict("os.environ", GOPROXY="direct", GOSUMDB="sum.golang.org",
+                        GONOPROXY="*", GOVCS="*:all", GOTOOLCHAIN="auto"):
+            for cgo in ("0", "1"):
+                env = BUILD["go_environment"](True, CGO_ENABLED=cgo)
+                self.assertEqual(env["CGO_ENABLED"], cgo)
+                for key, value in dict(GOPROXY="off", GOSUMDB="off", GONOPROXY="none",
+                                       GOVCS="*:off", GOTOOLCHAIN="local").items():
+                    self.assertEqual(env[key], value)
+            self.assertEqual(BUILD["go_environment"](False)["GOPROXY"], "direct")
+
     def test_valid_cache_is_verified_without_network(self):
         self.cached.write_bytes(self.payload)
         with patch("urllib.request.urlopen") as download:

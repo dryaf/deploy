@@ -6,9 +6,60 @@ Commands in this guide run from your application repository.
 Use the [server inventory reference](reference/server-inventory.md) to share SSH
 host definitions across environments.
 
+Use `deploy --dry-run restart prod` or `deploy restart prod --dry-run` to
+preview a service change offline with the current source. With older kits,
+always put `--dry-run` before the command. Older builds can silently execute
+a restart when given a trailing flag.
+
+## Compact Go application
+
+Run `deploy init` in a terminal. Press Enter for a Go application and enter the
+SSH host. Choose **3** instead to include monitoring and optional backups and
+alerts. Try `deploy init --dry-run` to preview the files. You can also write
+the following `deploy.yaml` for a host called `app1` in `server.yaml`.
+
+```yaml
+name: myapp
+server: app1
+port: 8080
+database:
+  source: data/app.db
+  backup: true
+```
+
+Only `name` and `server` are required. The name uses lowercase letters, digits
+and hyphens. The example creates the `prod` environment and `myapp-prod`
+service under `/home/USER/apps/myapp-prod`. The app must listen on all
+container interfaces on `PORT` (default 8080). Deploy publishes it on the
+server's loopback interface only. Use a reverse proxy or SSH tunnel for access.
+
+Deploy builds the root Go package for Linux amd64 with CGO off. Add
+`arch: arm64` for a 64-bit ARM application host. Only the static binary and
+a generated scratch image recipe enter the release payload. For applications
+that need system libraries, CA bundles, static assets, custom build commands,
+a different home directory or several environments, use the full format below.
+
+Omit `database` for a stateless application. For SQLite, select a file directly
+under `data/`. Deploy mounts this directory at `/data`. Only `backup: true`
+opts the database into worker capture. The worker must also select this host.
+
+```sh
+deploy validate
+deploy release --dry-run
+# After reviewing and committing the configuration
+deploy release
+deploy status
+deploy logs
+```
+
+With a single environment, the CLI selects it automatically. With several,
+provide its name, for example `deploy release staging`. Use `deploy status prod`
+for detailed diagnostics. A running service alone does not establish HTTP health.
+
 ## Application configuration (`deploy.yaml`)
 
-Run `deploy init` to generate a starter file, or use this reference to configure every aspect of your deployment.
+Use `deploy init --mode=binary` to create the full Go template. Keep the two
+formats separate. The full format also supports custom builds and routing.
 
 ```yaml
 # ==============================================================================
@@ -137,7 +188,7 @@ environments:
 
 ## Registry image projects
 
-`deploy init` still generates a Go binary project. Use `deploy init --mode=image`
+Use `deploy init --mode=image`
 for a registry image project; existing `deploy.yaml` files are never overwritten.
 An image project needs Git, SSH and rsync locally, and needs no Go source, `go.mod`,
 binary, Dockerfile, local Podman, or Go toolchain.
@@ -609,12 +660,13 @@ storage:
 
 `keep_last` is a minimum recent count; when both options are set, an entry must also
 be older than `max_age` to qualify for deletion. Preview exact remote candidates with
-`deploy prune --history --list prod` or `deploy --dry-run prune --history prod`.
+`deploy prune --history --list prod`. For an offline summary without inventory
+access, use `deploy --dry-run prune --history prod`.
 Apply the configured policy with `deploy prune --history prod`. Local pull snapshots
 can be previewed with `deploy db prune-local --list prod` and cleaned with
 `deploy db prune-local prod`; this uses the same policy and local destination lock.
 Off-host bundles are retained separately and are not deleted by these commands.
-Preview reads remote
+The remote `--list` operation reads
 inventory under coordination locks and creates only temporary inventory/lock metadata.
 The release policy also controls completed database-operation archives. Cleanup
 protects current and previous releases and all retained history backup references; pending
@@ -655,10 +707,17 @@ remote bundle is confirmed. Interrupted incoming directories are not completed
 backups. The destination requires SSH, rsync, SQLite and the standard GNU file tools;
 configure its storage access controls and verify its SSH host key.
 
-The command prints a backup ID. Run `deploy db restore-check prod <id>` to retrieve
-that bundle into a private disposable directory, verify its checksum and SQLite
-integrity, then execute `restore_check` with `DEPLOY_RESTORE_DATABASE` pointing to the
+The command prints a backup ID. Run `deploy db restore-check prod <id>` with the
+original environment name and remote database path. The command checks both
+and the requested ID against the off-host receipt before retrieving the database into a private
+disposable directory. It verifies the checksum and SQLite integrity, then runs
+`restore_check` with `DEPLOY_RESTORE_DATABASE` pointing to the
 retrieved database. The check must exercise an application read. Command output is
 suppressed to avoid logging database records. An off-host copy is useful recovery
 protection only after its restore procedure has been tested.
+
+New bundles contain their backup ID and can be checked with the source offline.
+For older schema-1 bundles, the command also needs the original source host's
+`.deploy/off-host/<id>.json` receipt. It refuses to certify the requested ID if
+that receipt is missing or disagrees with the bundle or destination.
 

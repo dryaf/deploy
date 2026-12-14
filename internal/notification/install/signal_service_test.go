@@ -109,6 +109,13 @@ func TestSignalServiceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkPriorSignalUnit(t, filepath.Join(f.units, signalServiceUnit), func(digest string) error {
+		prior := m
+		prior.UnitHash = digest
+		prior.ManifestHash = ""
+		prior.ManifestHash = protocol.Hash(prior)
+		return prior.validate()
+	})
 	ref := s.Endpoint
 	ref.ServiceRoot = s.Root
 	ref.ServiceHash = m.ManifestHash

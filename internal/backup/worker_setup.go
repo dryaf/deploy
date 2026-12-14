@@ -56,6 +56,12 @@ func bootstrapHelperCommand(server config.ServerConfig, artifact, operation stri
 	if operation != "__worker_setup" && operation != "__source_admin" {
 		return nil, nil, fmt.Errorf("invalid bootstrap operation")
 	}
+	return temporaryHelperCommand(server, artifact, transport.ShellQuote(operation))
+}
+
+// arguments is assembled by the caller using shell-quoted argv elements.
+// The temporary executable never occupies a managed installation path.
+func temporaryHelperCommand(server config.ServerConfig, artifact, arguments string) (*exec.Cmd, []byte, error) {
 	f, err := os.Open(artifact)
 	if err != nil {
 		return nil, nil, err
@@ -88,12 +94,12 @@ try:
    out.write(data);h.update(data);size-=len(data)
   out.flush();os.fsync(out.fileno())
  if h.hexdigest()!=expected: raise RuntimeError("helper digest mismatch")
- status=subprocess.call([path,%q])
+ status=subprocess.call([path]+sys.argv[1:])
 finally:
  os.unlink(path);os.rmdir(root)
 sys.exit(status)
-`, len(binary), digest, operation)
-	return transport.WorkerAdminShell(server, "python3 -I -c "+transport.ShellQuote(script)), binary, nil
+`, len(binary), digest)
+	return transport.WorkerAdminShell(server, "python3 -I -c "+transport.ShellQuote(script)+" "+arguments), binary, nil
 }
 
 func verifiedKnownHosts(server config.ServerConfig) (string, error) {

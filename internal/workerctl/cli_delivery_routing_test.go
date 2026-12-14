@@ -119,7 +119,7 @@ func testCommandRoutingCLI(t *testing.T, root string, write func(string, string)
 }
 func testDeliveryReportRouteCLI(t *testing.T, root string, policy func(bool, string), write func(string, string), read func(*testing.T, string) []byte, run func(*testing.T, string, string, bool) map[string]any) {
 	policy(true, "daily")
-	const explicit = "      producers: {backup-worker: {routes: [alerts, audit]}}\n"
+	const explicit = "      producers: {backup-worker: {routes: [alerts, audit], interactive_context: true, context_kinds: [incident]}}\n"
 	current := strings.Replace(string(read(t, "server.yaml")), "    notification_worker:\n", "    notification_worker:\n      routes: {alerts: {primary: telegram}, audit: {primary: telegram}}\n"+explicit, 1)
 	write("server.yaml", current)
 	run(t, "backup-worker", "apply", true)

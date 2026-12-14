@@ -71,10 +71,18 @@ func deliveryExecOutput(m ManagedManifest) []byte {
 
 func TestManagedDeliveryManagerProfile(t *testing.T) {
 	m := ManagedManifest{Root: "/private/install", UnitDirectory: "/private/units", Revision: "n-01234567890123456789012345678901", Mode: "delivery", Paths: ServicePaths{Executable: "/private/install/deploy", State: "/private/state"}}
-	for _, kind := range []string{"valid", "environment", "drop-in", "alias", "network", "stop-budget", "readwrite", "type", "extra", "missing", "command", "reload", "changing"} {
+	for _, kind := range []string{"valid", "omitted-empty-arrays", "environment", "environment-file", "pre-command", "drop-in", "alias", "network", "stop-budget", "readwrite", "type", "extra", "missing", "command", "reload", "changing"} {
 		t.Run(kind, func(t *testing.T) {
 			p := deliveryManagerProperties(m, 0)
 			switch kind {
+			case "omitted-empty-arrays":
+				for _, key := range []string{"ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload", "ExecCondition", "EnvironmentFiles"} {
+					delete(p, key)
+				}
+			case "environment-file":
+				p["EnvironmentFiles"] = "/foreign/environment (ignore_errors=no)"
+			case "pre-command":
+				p["ExecStartPre"] = "{ path=/foreign/command ; argv[]=/foreign/command ; }"
 			case "environment":
 				p["Environment"] = "TOKEN=private"
 			case "drop-in":
@@ -117,7 +125,7 @@ func TestManagedDeliveryManagerProfile(t *testing.T) {
 				return nil, errors.New("unexpected command")
 			}}
 			_, err := u.inspect(context.Background(), m, false)
-			if (err == nil) != (kind == "valid") {
+			if (err == nil) != (kind == "valid" || kind == "omitted-empty-arrays") {
 				t.Fatal(kind, err)
 			}
 			if kind == "reload" {

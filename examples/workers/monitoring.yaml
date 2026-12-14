@@ -1,6 +1,6 @@
 # Fresh Pi: hourly SQLite backups, host monitoring and Signal alerts.
-# Copy to server.yaml, replace hostnames/users, then run:
-#   deploy --servers server.yaml workers setup pi
+# Copy to server.yaml and replace hostnames. Add user if different from deploy.
+#   deploy workers setup
 # Annotated optional settings: pi-server-reference.yaml
 # Each application also needs database.backup.enabled: true in its deploy.yaml.
 # The private Signal recipient prompt defaults to self (Note to Self).
@@ -8,19 +8,11 @@ version: 3
 servers:
   pi:
     host: raspberrypi.local
-    user: deploy
-    notification_worker:
-      providers: [signal]
-    backup_worker:
-      sources: [app1, app2]
-    # Defaults to those backup sources plus the Pi itself.
+    notification_worker: {providers: [signal]}
+    backup_worker: {sources: [app1, app2]}
     monitor_worker: {}
-  app1:
-    host: app1.example.net
-    user: deploy
-  app2:
-    host: app2.example.net
-    user: deploy
+  app1: {host: app1.example.net}
+  app2: {host: app2.example.net}
 
-# On the Pi, watch existing evidence: deploy workers web pi
+# On the Pi, watch existing evidence: deploy workers web
 # The web overview has no YAML settings and starts no worker jobs.

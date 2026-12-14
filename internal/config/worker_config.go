@@ -1,9 +1,9 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"path"
-	"reflect"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -104,9 +104,7 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 				return fail("invalid restore_checks command argument")
 			}
 		}
-		if check.Timeout == "" {
-			check.Timeout = "2m"
-		}
+		check.Timeout = cmp.Or(check.Timeout, "2m")
 		if _, err := PositiveWorkerDuration(check.Timeout, 5*time.Minute); err != nil {
 			return fail("invalid restore_checks timeout")
 		}
@@ -131,18 +129,12 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 			}
 		}
 	}
-	if c.Storage.MinFreeBytes == 0 {
-		c.Storage.MinFreeBytes = 1 << 30
-	}
+	c.Storage.MinFreeBytes = cmp.Or(c.Storage.MinFreeBytes, 1<<30)
 	if c.Storage.MinFreeBytes < 0 {
 		return fail("storage.min_free_bytes must be positive")
 	}
-	if c.Schedule == "" {
-		c.Schedule = "hourly"
-	}
-	if c.Timezone == "" {
-		c.Timezone = "Europe/Vienna"
-	}
+	c.Schedule = cmp.Or(c.Schedule, "hourly")
+	c.Timezone = cmp.Or(c.Timezone, "Europe/Vienna")
 	if _, err := time.LoadLocation(c.Timezone); err != nil || c.Timezone == "Local" {
 		return fail("timezone must be a valid explicit IANA timezone")
 	}
@@ -152,12 +144,8 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 	if interval == 0 {
 		return fail("supported schedules are hourly, daily and weekly; arbitrary calendar expressions are not qualified")
 	}
-	if c.Freshness == "" {
-		c.Freshness = "2h"
-	}
-	if c.MaxRunTime == "" {
-		c.MaxRunTime = "40m"
-	}
+	c.Freshness = cmp.Or(c.Freshness, "2h")
+	c.MaxRunTime = cmp.Or(c.MaxRunTime, "40m")
 	freshness, err := PositiveWorkerDuration(c.Freshness, 31*24*time.Hour)
 	if err != nil {
 		return fail("invalid freshness")
@@ -166,27 +154,16 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 	if err != nil {
 		return fail("invalid max_run_time")
 	}
-	if c.MaxSnapshotBytes == 0 {
-		c.MaxSnapshotBytes = 10 << 30
-	}
+	c.MaxSnapshotBytes = cmp.Or(c.MaxSnapshotBytes, 10<<30)
 	if c.MaxSnapshotBytes < 4096 || c.MaxSnapshotBytes > 1<<40 {
 		return fail("max_snapshot_bytes must be between 4096 and 1 TiB")
 	}
-	defaults := WorkerTimeouts{"10s", "30s", "5m", "10m", "5m", "10s"}
-	v, d := reflect.ValueOf(&c.Timeouts).Elem(), reflect.ValueOf(defaults)
-	for i := 0; i < v.NumField(); i++ {
-		if v.Field(i).String() == "" {
-			v.Field(i).SetString(d.Field(i).String())
-		}
-		if _, err := PositiveWorkerDuration(v.Field(i).String(), 24*time.Hour); err != nil {
-			return fail("invalid timeouts." + v.Type().Field(i).Tag.Get("yaml"))
-		}
-	}
-	if Budget(c.Timeouts.ShutdownGrace, "10s") > time.Minute {
-		return fail("shutdown_grace must be at most 1m")
+	grace, err := c.Timeouts.normalize()
+	if err != nil {
+		return fail(err.Error())
 	}
 	// Reserve host launch/cleanup, shutdown grace and one minute timer jitter.
-	delay := run + 3*time.Minute + Budget(c.Timeouts.ShutdownGrace, "10s")
+	delay := run + 3*time.Minute + grace
 	if delay >= interval {
 		return fail("max_run_time plus launch/cleanup, shutdown and timer delay must fit the schedule")
 	}
@@ -198,9 +175,7 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 		if policy == (RetentionConfig{}) {
 			return fail("an explicit retention block cannot be empty")
 		}
-		if policy.KeepLast == 0 {
-			policy.KeepLast = 48
-		}
+		policy.KeepLast = cmp.Or(policy.KeepLast, 48)
 		if policy.KeepLast < 1 || policy.KeepLast > 1000000 {
 			return fail("retention.keep_last must be 1 to 1000000")
 		}
@@ -211,44 +186,73 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 		}
 		c.Retention = &policy
 	}
-	n := &c.Notifications
+	if err := c.Notifications.normalize(c.Monitoring, declaration); err != nil {
+		return fail(err.Error())
+	}
+	return c, nil
+}
+
+func (t *WorkerTimeouts) normalize() (time.Duration, error) {
+	for _, timeout := range []struct {
+		name     string
+		value    *string
+		fallback string
+	}{
+		{"connect", &t.Connect, "10s"},
+		{"inventory", &t.Inventory, "30s"},
+		{"snapshot", &t.Snapshot, "5m"},
+		{"transfer", &t.Transfer, "10m"},
+		{"verify", &t.Verify, "5m"},
+	} {
+		*timeout.value = cmp.Or(*timeout.value, timeout.fallback)
+		if _, err := PositiveWorkerDuration(*timeout.value, 24*time.Hour); err != nil {
+			return 0, fmt.Errorf("invalid timeouts.%s", timeout.name)
+		}
+	}
+	t.ShutdownGrace = cmp.Or(t.ShutdownGrace, "10s")
+	grace, err := PositiveWorkerDuration(t.ShutdownGrace, 24*time.Hour)
+	if err != nil {
+		return 0, fmt.Errorf("invalid timeouts.shutdown_grace")
+	}
+	if grace > time.Minute {
+		return 0, fmt.Errorf("shutdown_grace must be at most 1m")
+	}
+	return grace, nil
+}
+
+func (n WorkerNotifications) hasLegacyProvider() bool {
+	return n.Primary != "" || n.Fallback != "" || n.Signal != nil || n.Telegram != nil
+}
+
+func (n *WorkerNotifications) normalize(monitoring WorkerMonitoring, declaration bool) error {
 	if n.Mode != "" && n.Mode != "disabled" && n.Mode != "shared" {
-		return fail("unsupported notification runtime mode")
+		return fmt.Errorf("unsupported notification runtime mode")
 	}
-	if n.Mode == "disabled" && (n.Primary != "" || n.Fallback != "" || n.Signal != nil || n.Telegram != nil || c.Monitoring != (WorkerMonitoring{})) {
-		return fail("disabled reporting cannot configure providers or delivery monitoring")
+	if n.Mode == "disabled" && (n.hasLegacyProvider() || monitoring != (WorkerMonitoring{})) {
+		return fmt.Errorf("disabled reporting cannot configure providers or delivery monitoring")
 	}
-	if n.Mode == "shared" && (n.Primary != "" || n.Fallback != "" || n.Signal != nil || n.Telegram != nil) {
-		return fail("shared reporting cannot configure a legacy sender")
+	if n.Mode == "shared" && n.hasLegacyProvider() {
+		return fmt.Errorf("shared reporting cannot configure a legacy sender")
 	}
-	if n.Failure == "" {
-		n.Failure = "immediate"
-	}
+	n.Failure = cmp.Or(n.Failure, "immediate")
 	if n.Failure != "immediate" {
-		return fail("notifications.failure must be immediate")
+		return fmt.Errorf("notifications.failure must be immediate")
 	}
-	if n.RepeatAfter == "" {
-		n.RepeatAfter = "6h"
-	}
+	n.RepeatAfter = cmp.Or(n.RepeatAfter, "6h")
 	if _, err := PositiveWorkerDuration(n.RepeatAfter, 30*24*time.Hour); err != nil {
-		return fail("invalid notifications.repeat_after")
+		return fmt.Errorf("invalid notifications.repeat_after")
 	}
-	if n.Recovery == nil {
-		yes := true
-		n.Recovery = &yes
-	}
-	if n.DailyAt == "" {
-		n.DailyAt = "09:00"
-	}
+	n.Recovery = cmp.Or(n.Recovery, new(true))
+	n.DailyAt = cmp.Or(n.DailyAt, "09:00")
 	if parsed, err := time.Parse("15:04", n.DailyAt); err != nil || parsed.Format("15:04") != n.DailyAt {
-		return fail("notifications.daily_at must be HH:MM")
+		return fmt.Errorf("notifications.daily_at must be HH:MM")
 	}
 	configured := map[string]bool{"signal": n.Signal != nil, "telegram": n.Telegram != nil}
 	if !configured[n.Primary] && n.Mode == "" && !(declaration && n.Primary == "" && n.Signal == nil && n.Telegram == nil) {
-		return fail("notifications.primary must name a configured signal or telegram provider")
+		return fmt.Errorf("notifications.primary must name a configured signal or telegram provider")
 	}
 	if n.Fallback != "" && (!configured[n.Fallback] || n.Fallback == n.Primary) {
-		return fail("notifications.fallback must name a different configured provider")
+		return fmt.Errorf("notifications.fallback must name a different configured provider")
 	}
 	secretPaths := []string{}
 	if n.Signal != nil {
@@ -259,18 +263,18 @@ func normalizeWorker(c BackupWorkerConfig, declaration bool) (BackupWorkerConfig
 	}
 	for _, s := range secretPaths {
 		if !(WorkerAbsolutePath(s) || declaration && TargetPath(s)) {
-			return fail("notification secret files must be absolute worker-host paths")
+			return fmt.Errorf("notification secret files must be absolute worker-host paths")
 		}
 	}
-	for _, s := range []string{c.Monitoring.BackupPingURLFile, c.Monitoring.DailyDeliveryPingURLFile} {
+	for _, s := range []string{monitoring.BackupPingURLFile, monitoring.DailyDeliveryPingURLFile} {
 		if s != "" && !(WorkerAbsolutePath(s) || declaration && TargetPath(s)) {
-			return fail("monitoring secret files must be absolute worker-host paths")
+			return fmt.Errorf("monitoring secret files must be absolute worker-host paths")
 		}
 	}
-	if c.Monitoring.BackupPingURLFile != "" && c.Monitoring.BackupPingURLFile == c.Monitoring.DailyDeliveryPingURLFile {
-		return fail("backup and delivery monitoring must use distinct checks")
+	if monitoring.BackupPingURLFile != "" && monitoring.BackupPingURLFile == monitoring.DailyDeliveryPingURLFile {
+		return fmt.Errorf("backup and delivery monitoring must use distinct checks")
 	}
-	return c, nil
+	return nil
 }
 
 func PositiveWorkerDuration(s string, max time.Duration) (time.Duration, error) {

@@ -193,8 +193,11 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	}
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, "deploy"), "../../cmd/deploy")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, e := process.LimitedOutput(build, time.Minute, 8192); e != nil {
-		t.Fatal(e, string(out))
+	var buildOutput process.Buffer
+	buildOutput.Limit = 8192
+	build.Stdout, build.Stderr = &buildOutput, &buildOutput
+	if e := process.Run(build, time.Minute, time.Second); e != nil {
+		t.Fatal("fixture helper build", e, buildOutput.String())
 	}
 	if err = os.Chmod(filepath.Join(dir, "deploy"), 0700); err != nil {
 		t.Fatal(err)
@@ -230,6 +233,12 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	write("ssh", sshFixture, 0700)
 	write("loginctl", "#!/bin/sh\nprintf 'yes\\n'\n", 0700)
 	write("podman", backupCLIPodman, 0700)
+	// This fixture is already inside bwrap's single-ID namespace. The real
+	// multi-ID Podman namespace is exercised by the container setup tests.
+	write("unshare", "#!/bin/sh\n[ \"$#\" = 3 ] && [ \"$1\" = --user ] && [ \"$2\" = --map-current-user ] && [ \"$3\" = true ]\n", 0700)
+	// The three namespace-local fixture accounts share a synthetic host.
+	write("getsubids", "#!/bin/sh\nprintf '0: manager 100000 65536\\n'\n", 0700)
+	write("subids", fmt.Sprintf("manager:100000:65536\n%d:100000:65536\n", os.Getuid()), 0600)
 	bus := backupCLIBus
 	if commandSuite == "delivery-signal" || commandSuite == "monitor-signal" {
 		bus = strings.Replace(bus, "state=json.loads(pathlib.Path('/tmp/wux/manager/manager.json').read_text())", "state=json.loads(pathlib.Path('/tmp/wux/manager/'+('signal-manager.json' if any('deploy_2dnotification_2dsignal' in a for a in sys.argv) else 'manager.json')).read_text())", 1)
@@ -256,7 +265,13 @@ func testWorkerCLIThroughSSHBackupGateway(t *testing.T, commandSuite string, sel
 	// endpoint's trusted-parent check. Only runtime prerequisites are mounted;
 	// the root is remounted read-only after assembling the fixture mounts.
 	args := []string{"--unshare-user", "--unshare-net", "--unshare-pid", "--die-with-parent", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--ro-bind", "/sys", "/sys", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, "/tmp/wux", "--ro-bind", self, "/tmp/wux/test", "--ro-bind", filepath.Join(dir, "manager.passwd"), "/etc/passwd"}
-	for _, tool := range []string{"ssh", "systemctl", "loginctl", "podman", "busctl"} {
+	if _, err := os.Stat("/usr/bin/getsubids"); err == nil {
+		args = append(args, "--ro-bind", filepath.Join(dir, "getsubids"), "/usr/bin/getsubids")
+	}
+	for _, name := range []string{"subuid", "subgid"} {
+		args = append(args, "--ro-bind", filepath.Join(dir, "subids"), "/etc/"+name)
+	}
+	for _, tool := range []string{"ssh", "systemctl", "loginctl", "podman", "busctl", "unshare"} {
 		args = append(args, "--ro-bind", filepath.Join(dir, tool), "/usr/bin/"+tool)
 	}
 	pattern := backupCLINamespacePattern(t.Name(), flag.Lookup("test.run").Value.String())
@@ -757,7 +772,7 @@ func testBackupCLIInNamespace(t *testing.T, commandSuite string) {
 					if silence == 120 {
 						evidence = 93600
 					}
-					declaration := strings.Replace(base, "    notification_worker:\n", fmt.Sprintf("    notification_worker:\n      producers:\n        backup-worker: {routes: [alerts], max_messages: 1000, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: true}\n", silence, evidence), 1)
+					declaration := strings.Replace(base, "    notification_worker:\n", fmt.Sprintf("    notification_worker:\n      producers:\n        backup-worker: {routes: [alerts], max_messages: 1000, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: false, interactive_context: true, context_kinds: [incident]}\n", silence, evidence), 1)
 					if silence == 120 {
 						retained := planTree(t, root+"/manager/.local/state/deploy/worker-control/notification-worker")
 						write("server.yaml", strings.Replace(declaration, `schedule: "daily"`, `schedule: "hourly"`, 1))
@@ -797,12 +812,15 @@ func testBackupCLIInNamespace(t *testing.T, commandSuite string) {
 			// identity; admission is still separate from configuration changes.
 			baseProducer := string(read(t, "server.yaml"))
 			for revision, extra := range []string{
-				"required: false, interactive_context: true, context_kinds: [source], ",
-				"required: true, interactive_context: true, context_kinds: [source, worker], ",
+				"required: false, ",
+				"required: true, ",
 				"required: true, ",
 			} {
 				next := strings.Replace(baseProducer, "backup-worker: {routes:", "backup-worker: {"+extra+"routes:", 1)
 				next = strings.Replace(next, "max_messages: 1000", "max_messages: 700", 1)
+				if revision < 2 {
+					next = strings.Replace(next, "context_kinds: [incident]", []string{"context_kinds: [incident, source]", "context_kinds: [incident, source, worker]"}[revision], 1)
+				}
 				write("server.yaml", next)
 				run(t, "notification-worker", "plan", true)
 				run(t, "notification-worker", "apply", true)
@@ -1295,7 +1313,7 @@ func testBackupCLIInNamespace(t *testing.T, commandSuite string) {
 				commands = strings.Replace(commands, "    notification_worker:\n", "    notification_worker:\n      routes: {alerts: {primary: telegram}, audit: {primary: telegram}}\n", 1)
 			}
 			if commandSuite == "command-freshness" {
-				commands = strings.Replace(commands, "    notification_worker:\n", "    notification_worker:\n      producers: {backup-worker: {routes: [alerts], max_silence_seconds: 120, max_evidence_seconds: 90000}}\n", 1)
+				commands = strings.Replace(commands, "    notification_worker:\n", "    notification_worker:\n      producers: {backup-worker: {routes: [alerts], max_silence_seconds: 120, max_evidence_seconds: 90000, interactive_context: true, context_kinds: [incident]}}\n", 1)
 			}
 			if commandMode == "mutation" {
 				commands = strings.Replace(commands, "mode: read", "mode: mutation", 1)
@@ -1853,6 +1871,7 @@ func startBackupCLISourceBroker(t *testing.T, dir string) {
 const backupCLIPodman = `#!/usr/bin/python3
 import hashlib,json,pathlib,platform,subprocess,sys
 if sys.argv[1]=='ps': sys.exit(0)
+if sys.argv[1:3]==['unshare','awk'] and sys.argv[-2:]==['/proc/self/uid_map','/proc/self/gid_map']: sys.exit(0)
 if sys.argv[1]=='run' and sys.argv[-1]=='__shared-reporting-probe':
  sys.exit(subprocess.call(['/tmp/wux/deploy','backup-worker',sys.argv[-1]]))
 if sys.argv[1]=='pull': sys.exit(0)
@@ -1873,6 +1892,7 @@ print(json.dumps({'type':'as','data':value}))
 `
 
 const backupCLIManager = `if action=='show-environment': sys.exit(0)
+if args==['show','user@%d.service'%os.getuid(),'--property=Delegate','--value']: print('yes');sys.exit(0)
 if action=='show' and 'deploy-notification-worker.service' in args and '--all' in args:
  loaded={}
  for line in state['LoadedUnit'].splitlines():

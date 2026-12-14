@@ -48,7 +48,7 @@ func (s *Store) OwnershipStatus(p protocol.Producer, g string) (status protocol.
 		return status, fmt.Errorf("invalid generation")
 	}
 	status = protocol.OwnershipStatus{Producer: p, Generation: g, State: "unknown"}
-	err = s.ownership(p, func(o *ownership) error {
+	err = s.readOwnershipLocked(p, func(o *ownership) error {
 		if state := o.Generations[g]; state != "" {
 			status.State = state
 		}
@@ -58,12 +58,23 @@ func (s *Store) OwnershipStatus(p protocol.Producer, g string) (status protocol.
 	return
 }
 
+// Read-only observations share the lease so health collection and producer
+// admission checks cannot reject each other merely by running concurrently.
+// Ownership transitions and dispatch grants retain the exclusive lease.
+func (s *Store) readOwnershipLocked(p protocol.Producer, fn func(*ownership) error) error {
+	return s.withOwnershipLock(p, false, fn)
+}
+
 func (s *Store) ownership(p protocol.Producer, fn func(*ownership) error) error {
+	return s.withOwnershipLock(p, true, fn)
+}
+
+func (s *Store) withOwnershipLock(p protocol.Producer, exclusive bool, fn func(*ownership) error) error {
 	if _, err := s.config.enrollment(p); err != nil {
 		return err
 	}
 	name := "owner-" + safefs.LockName(p.ID)
-	lock, err := s.dir.Lock(name+".lock", true, false)
+	lock, err := s.dir.Lock(name+".lock", exclusive, false)
 	if err != nil {
 		return err
 	}

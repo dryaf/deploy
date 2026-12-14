@@ -49,6 +49,16 @@ def fetch(url, expected, cache, offline):
     return path
 
 
+def go_environment(offline, **options):
+    env = dict(os.environ, GOWORK="off", **options)
+    if offline:
+        # Private modules can bypass GOPROXY. Toolchain selection can also
+        # initiate downloads before compilation starts.
+        env.update(GOPROXY="off", GOSUMDB="off", GONOPROXY="none",
+                   GOVCS="*:off", GOTOOLCHAIN="local")
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     native = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
@@ -96,26 +106,42 @@ def main():
             libdir = sdk / "internal/libsignal/lib"
             libdir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(library, libdir / "libsignal_ffi.a")
-            env = dict(os.environ, CGO_ENABLED="1", GOOS="linux", GOARCH=args.arch, GOWORK="off")
+            env = go_environment(args.offline, CGO_ENABLED="1", GOOS="linux", GOARCH=args.arch)
             # Avoid a HOME cache write, and keep the SDK's deps out of Deploy's
             # go.mod/go.sum. Existing operator cache overrides are respected.
             env.setdefault("GOCACHE", str(cache / "go-build"))
             env.setdefault("GOMODCACHE", str(cache / "go-mod"))
             env.setdefault("GOTOOLCHAIN", "local")
             env["CGO_LDFLAGS"] = env.get("CGO_LDFLAGS", "") + " -Wl,-z,noexecstack"
-            if args.offline:
-                env["GOPROXY"] = "off"
-                env["GOSUMDB"] = "off"
+            built = work / "deploy-signal-native"
+            subprocess.run(["go", "build", "-tags=deploy_signal_native", "-trimpath", "-buildvcs=false",
+                            "-ldflags=-buildid=",
+                            "-o", str(built), "./cmd/deploy-signal-native"], cwd=sdk, env=env, check=True)
+            built.chmod(0o700)  # Match the managed relay's private staged executable.
+            env["DEPLOY_NATIVE_EXECUTABLE"] = str(built)
+            env["DEPLOY_NATIVE_ACCOUNT_FIXTURE"] = str(work / "offline-account")
             if args.test:
                 subprocess.run(["go", "test", *(["-race"] if args.race else []), "-tags=deploy_signal_native", "-count=1", "-timeout=5m",
                                 "./internal/libsignal", "./internal/cipher", "./internal/store/sqlstore",
                                 "./internal/chat", "./internal/prekeymaint", "./pkg/signal",
                                 "./cmd/deploy-signal-native"], cwd=sdk, env=env, check=True)
                 subprocess.run(["go", "vet", "-tags=deploy_signal_native", "./cmd/deploy-signal-native"], cwd=sdk, env=env, check=True)
-            built = work / "deploy-signal-native"
-            subprocess.run(["go", "build", "-tags=deploy_signal_native", "-trimpath", "-buildvcs=false",
-                            "-ldflags=-buildid=",
-                            "-o", str(built), "./cmd/deploy-signal-native"], cwd=sdk, env=env, check=True)
+                # Test-only synthetic linking admission joins the actual ELF to
+                # Deploy's production supervisor and relay. An empty network
+                # namespace makes accidental provider contact impossible.
+                relay_env = go_environment(args.offline, CGO_ENABLED="0",
+                                           DEPLOY_NATIVE_ACCOUNT_FIXTURE=env["DEPLOY_NATIVE_ACCOUNT_FIXTURE"],
+                                           DEPLOY_NATIVE_RELAY_FIXTURE=str(work / "offline-relay"),
+                                           DEPLOY_SIGNAL_NATIVE_FIXTURE=str(built),
+                                           DEPLOY_NATIVE_SUPERVISOR_FIXTURE=str(work / "deploy"))
+                subprocess.run(["go", "build", "-o", str(work / "deploy"), "./cmd/deploy"], cwd=ROOT, env=relay_env, check=True)
+                subprocess.run(["go", "test", "-tags=signalnativeintegration", "-count=1", "-run", "^TestPrepareNativeRelayFixture$",
+                                "./internal/notification/signalaccount"], cwd=ROOT, env=relay_env, check=True)
+                relay_env["CGO_ENABLED"] = "1" if args.race else "0"
+                subprocess.run(["go", "test", *(["-race"] if args.race else []), "-tags=signalnativeintegration", "-c",
+                                "-o", str(work / "relay.test"), "./internal/notification/relay"], cwd=ROOT, env=relay_env, check=True)
+                subprocess.run(["unshare", "--user", "--map-current-user", "--net", str(work / "relay.test"),
+                                "-test.v", "-test.run=^TestNativeLibsignalManagedRelay$", "-test.timeout=2m"], cwd=ROOT, env=relay_env, check=True)
             headers = subprocess.check_output(["readelf", "-lW", str(built)], text=True)
             stack = next((line for line in headers.splitlines() if "GNU_STACK" in line), "")
             if not stack or "RWE" in stack:
@@ -136,13 +162,19 @@ def main():
             manifest = dict(lock, architecture=args.arch, executable_sha256=digest(built),
                             overlay={p.name: digest(p) for p in sorted(overlay.glob("*.go"))},
                             sdk_overlay={p.name: digest(p) for p in sorted(sdk_overlay.glob("*.go"))},
-                            ffi_self_test_passed=args.arch == native, offline_sdk_tests_run=args.test,
+                            ffi_self_test_passed=args.arch == native, offline_sdk_tests_run=args.test, offline_elf_account_tests_run=args.test,
+                            offline_managed_relay_tests_run=args.test,
                             go_race_tests_run=args.race,
                             required_glibc=libc[-1] if libc else None,
                             needed_shared_libraries=needed, executable_stack=False,
                             live_qualified=False)
-            built.chmod(0o755)
-            os.replace(built, target / "deploy-signal-native")
+            # The cache and output can be on different filesystems. Stage on
+            # the destination filesystem to keep the final rename atomic.
+            with tempfile.TemporaryDirectory(dir=target) as staging:
+                staged = Path(staging) / built.name
+                shutil.move(built, staged)
+                staged.chmod(0o755)
+                os.replace(staged, target / built.name)
             (target / "build.json").write_text(json.dumps(manifest, indent=2) + "\n")
             print(target / "deploy-signal-native")
 

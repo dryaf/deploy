@@ -22,6 +22,46 @@ type RemovalResult struct {
 	ArchivePath string `json:"archive_path"`
 }
 
+// Only send the declared source endpoints. Other inventory entries and SSH
+// credentials stay on the operator host.
+func removalSources(target config.ServerConfig, inventory map[string]config.ServerConfig) map[string]config.ServerConfig {
+	var aliases []string
+	if target.Desired != nil && target.Desired.Backup != nil {
+		aliases = target.Desired.Backup.Sources
+	} else if target.BackupWorker != nil {
+		aliases = target.BackupWorker.Sources
+	}
+	selected := make(map[string]config.ServerConfig, len(aliases))
+	for _, alias := range aliases {
+		if admin, ok := inventory[alias]; ok {
+			selected[alias] = admin
+		}
+	}
+	return selected
+}
+
+func removalTargets(admins map[string]config.ServerConfig) []SetupSourceTarget {
+	targets := make([]SetupSourceTarget, 0, len(admins))
+	for alias, admin := range admins {
+		targets = append(targets, SetupSourceTarget{Alias: alias, Host: admin.Host, User: admin.User, Port: config.ServerEnvironment(admin).Port})
+	}
+	return targets
+}
+
+func checkRemovalTargets(c WorkerInstallation, targets []SetupSourceTarget) error {
+	if targets == nil || requireDeclaredSourceTargets(c, targets) != nil {
+		return fmt.Errorf("source administrator inventory differs from retained removal; restore its endpoint before resuming")
+	}
+	seen := map[string]bool{}
+	for _, src := range c.Sources {
+		if seen[src.Alias] || !safefs.ValidID(src.SourceID, "s") {
+			return fmt.Errorf("invalid installed source identity for removal")
+		}
+		seen[src.Alias] = true
+	}
+	return nil
+}
+
 // UninstallWorker uses the specialist's retained stop/revoke/remove transaction.
 // It never deletes the archive, account state or lifecycle history. Source keys
 // must be revoked before owned installation files can be removed.
@@ -66,7 +106,7 @@ func UninstallWorker(ctx context.Context, target config.ServerConfig, sources ma
 		}
 		return result, nil
 	}
-	return uninstallWorkerUsing(ctx, sources, desiredHash, call, revoke)
+	return uninstallWorkerUsing(ctx, removalSources(target, sources), desiredHash, call, revoke)
 }
 
 func uninstallWorkerUsing(ctx context.Context, sources map[string]config.ServerConfig, desiredHash string, call func(workerLifecycleRequest) (workerLifecycleJournal, error), revoke func(config.ServerConfig, source.SourceEnrollmentRequest) (source.SourceEnrollmentResult, error)) (RemovalResult, error) {
@@ -77,7 +117,8 @@ func uninstallWorkerUsing(ctx context.Context, sources map[string]config.ServerC
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	j, err := call(workerLifecycleRequest{Operation: "uninstall-prepare", DesiredHash: desiredHash})
+	targets := removalTargets(sources)
+	j, err := call(workerLifecycleRequest{Operation: "uninstall-prepare", DesiredHash: desiredHash, RemovalTargets: targets})
 	if err != nil {
 		return result, err
 	}
@@ -91,17 +132,8 @@ func uninstallWorkerUsing(ctx context.Context, sources map[string]config.ServerC
 	if j.NotificationOwner != nil || j.Installation.Policy.Notifications.Mode == "shared" {
 		return result, fmt.Errorf("shared backup removal requires producer retirement through the domain workflow")
 	}
-	seen := map[string]bool{}
-	for _, s := range j.Installation.Sources {
-		admin, ok := sources[s.Alias]
-		port := admin.SSHPort
-		if port == 0 {
-			port = 22
-		}
-		if !ok || seen[s.Alias] || admin.Host != s.Host || admin.User != s.User || port != s.Port || !safefs.ValidID(s.SourceID, "s") {
-			return result, fmt.Errorf("source administrator inventory differs from retained removal; restore its endpoint before resuming")
-		}
-		seen[s.Alias] = true
+	if err := checkRemovalTargets(j.Installation, targets); err != nil {
+		return result, err
 	}
 	var results []source.SourceEnrollmentResult
 	for _, s := range j.Installation.Sources {

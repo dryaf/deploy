@@ -75,7 +75,12 @@ func SetupWorker(ctx context.Context, plan SetupPlan) (WorkerSetupResponse, erro
 	stderr.Limit = 8192
 	cmd.Stderr = &stderr
 	done := make(chan error, 1)
-	go func() { defer writer.Close(); done <- process.RunContext(ctx, cmd, time.Hour, 2*time.Second) }()
+	timeout := time.Hour
+	if plan.Request.Recover {
+		// Preflight and exclusive takeover each verify all archive payloads.
+		timeout += 2 * defaultRecoveryTimeout
+	}
+	go func() { defer writer.Close(); done <- process.RunContext(ctx, cmd, timeout, 2*time.Second) }()
 	finished := false
 	defer func() {
 		in.Close()
@@ -284,7 +289,14 @@ func exchangeWorkerSetupWithRetirement(request WorkerSetupRequest, out io.Reader
 		if err != nil {
 			return response, fmt.Errorf("setup coordinator reply unavailable; retry the same plan")
 		}
-		if err = protocol.StrictBackupJSON(raw, &response); err != nil || response.Error != "" {
+		if err = protocol.StrictBackupJSON(raw, &response); err == nil && response.Schema == 1 {
+			switch response.Error {
+			case missingSubUID, missingSubGID, noUserNamespace, noDelegation, unusablePodmanMaps, mixedRecoveryControl, mixedRecoveryCatalog, mixedRecoveryReporting, pendingRecoveryUploads,
+				invalidRecoveryLocks, invalidRecoveryTrash, mixedRecoveryVerification:
+				return response, fmt.Errorf("setup coordinator rejected the operation: %s", response.Error)
+			}
+		}
+		if err != nil || response.Error != "" {
 			return response, fmt.Errorf("setup coordinator rejected the operation; inspect retained target setup state")
 		}
 		if response.Stage != "retiring-sources" && len(response.RetiringSources) != 0 {

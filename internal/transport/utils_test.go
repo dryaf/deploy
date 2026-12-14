@@ -93,3 +93,15 @@ func TestSSHOutputSeparatesDiagnostics(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestSSHPathsSurviveOpenSSHOptionParsing(t *testing.T) {
+	known := filepath.Join(t.TempDir(), `known hosts"file`)
+	args := append([]string{"-G", "-F", "/dev/null"}, GetSSHBaseArgs(config.Environment{Host: "fixture.invalid", User: "fixture", KnownHostsFile: known})...)
+	out, err := exec.Command("ssh", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("OpenSSH rejected a literal trust path: %v: %s", err, out)
+	}
+	if !strings.Contains(string(out), "\nuserknownhostsfile "+known+"\n") {
+		t.Fatal("OpenSSH split or changed the pinned trust path", string(out))
+	}
+}

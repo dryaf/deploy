@@ -54,14 +54,14 @@ func TestCommandProducerPolicyQueueAndIdentityGuards(t *testing.T) {
 				p.Revision = "changed"
 				after.Interaction = &p
 			}
-			err = PreflightCommandDeliveryProducerPolicy(ctx, path, id, before, after, head)
+			err = CommandDeliveryProducerPolicy.Preflight(ctx, path, id, before, after, head)
 			op, e := safefs.NewID("n")
 			must(t, e)
 			if field != "quota" {
 				if err == nil {
 					t.Fatal("unsafe review accepted")
 				}
-				if _, err = MigrateCommandDeliveryProducerPolicy(ctx, path, id, before, after, op, head); err == nil {
+				if _, err = CommandDeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, head); err == nil {
 					t.Fatal("unsafe policy migrated")
 				}
 				if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {
@@ -70,7 +70,7 @@ func TestCommandProducerPolicyQueueAndIdentityGuards(t *testing.T) {
 				return
 			}
 			must(t, err)
-			_, err = MigrateCommandDeliveryProducerPolicy(ctx, path, id, before, after, op, head)
+			_, err = CommandDeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, head)
 			must(t, err)
 			s, err = OpenManagedDelivery(path, after, id, revision, owner, protocol.Hash(owner), protocol.Hash("renewal"))
 			must(t, err)
@@ -100,10 +100,10 @@ func TestCommandProducerAccessRetainsPendingCommandsWhenMessagesSettled(t *testi
 				after.Producers[0].InteractiveContext = true
 				after.Producers[0].ContextKinds = []string{"incident"}
 			}
-			must(t, PreflightCommandDeliveryProducerPolicy(ctx, path, id, before, after, head))
+			must(t, CommandDeliveryProducerPolicy.Preflight(ctx, path, id, before, after, head))
 			op, err := safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateCommandDeliveryProducerPolicy(ctx, path, id, before, after, op, head)
+			_, err = CommandDeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, head)
 			must(t, err)
 			s, err := OpenManagedDelivery(path, after, id, revision, owner, protocol.Hash(owner), protocol.Hash("renewal"))
 			must(t, err)
@@ -166,7 +166,7 @@ func TestCommandProducerContextCapabilityPreservesReceiverScope(t *testing.T) {
 	after.Producers[0].ContextKinds = []string{"incident"}
 	op, err := safefs.NewID("n")
 	must(t, err)
-	_, err = MigrateCommandDeliveryProducerPolicy(ctx, path, id, before, after, op, head)
+	_, err = CommandDeliveryProducerPolicy.Migrate(ctx, path, id, before, after, op, head)
 	must(t, err)
 	s, err := OpenManagedDelivery(path, after, id, revision, owner, protocol.Hash(owner), protocol.Hash("renewal"))
 	must(t, err)

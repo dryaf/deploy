@@ -114,10 +114,16 @@ func checkNativeSignalHealth(ctx context.Context, socket string, pid uint32, pro
 		}
 		response, err := client.Do(request)
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return fmt.Errorf("Signal verification endpoint unavailable")
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
 		response.Body.Close()
+		if readErr != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if response.StatusCode == http.StatusServiceUnavailable && readErr == nil {
 			timer := time.NewTimer(100 * time.Millisecond)
 			select {

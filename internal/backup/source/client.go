@@ -31,7 +31,7 @@ func restrictedSourceCommand(s WorkerSource, connect time.Duration) *exec.Cmd {
 	if seconds < 1 {
 		seconds = 1
 	}
-	args := []string{"-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=" + s.KnownHosts, "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "-o", "ProxyCommand=none", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectionAttempts=1", "-o", "ConnectTimeout=" + strconv.Itoa(seconds), "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-i", s.KeyFile, "-p", strconv.Itoa(s.Port), "-l", s.User, s.Host}
+	args := []string{"-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=" + strconv.Quote(s.KnownHosts), "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "-o", "ProxyCommand=none", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectionAttempts=1", "-o", "ConnectTimeout=" + strconv.Itoa(seconds), "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-i", s.KeyFile, "-p", strconv.Itoa(s.Port), "-l", s.User, s.Host}
 	cmd := exec.Command("ssh", args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C", "HOME=/nonexistent"}
 	return cmd

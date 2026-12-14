@@ -33,6 +33,10 @@ type SetupReport struct {
 // checkWorkers never invokes a controller, stages a helper or reads application
 // databases. Source opt-ins, storage and isolation remain installer checks.
 func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerInventory) error {
+	return c.checkPrerequisites(ctx, v, inv, false)
+}
+
+func (c CLI) checkPrerequisites(ctx context.Context, v Invocation, inv config.ServerInventory, beforeInputs bool) error {
 	r := SetupReport{Version: 1, Server: v.Server, State: "checks_passed", Next: "Basic checks passed. Setup still verifies private target files, storage, source opt-ins and container isolation. Live qualification remains separate."}
 	seen := map[string]bool{}
 	add := func(server, name string, passed bool, help string) {
@@ -51,11 +55,25 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 	if inspector == nil {
 		inspector = SSHInspector{}
 	}
-	inspect := func(server config.ServerConfig) (TargetFacts, error) {
-		if i, ok := inspector.(prerequisiteInspector); ok {
-			return i.CheckPrerequisites(ctx, server)
+	// A source can also be a monitoring target. Inspect it once per pass.
+	type observation struct {
+		facts TargetFacts
+		err   error
+	}
+	observations := map[string]observation{}
+	inspect := func(alias string) (TargetFacts, error) {
+		if prev, ok := observations[alias]; ok {
+			return prev.facts, prev.err
 		}
-		return inspector.Inspect(ctx, server)
+		server := inv.Servers[alias]
+		var o observation
+		if i, ok := inspector.(prerequisiteInspector); ok {
+			o.facts, o.err = i.CheckPrerequisites(ctx, server)
+		} else {
+			o.facts, o.err = inspector.Inspect(ctx, server)
+		}
+		observations[alias] = o
+		return o.facts, o.err
 	}
 	catalog := v.Options.Catalog
 	if catalog == "" {
@@ -93,19 +111,23 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 			return err
 		}
 		for _, field := range p.Missing {
-			add(v.Server, "Input: "+prerequisiteName(field), false, "Run deploy workers configure "+v.Server+" to supply missing details privately.")
+			if beforeInputs {
+				continue
+			}
+			add(v.Server, "Input: "+prerequisiteName(field), false, "Run "+workersCommand(v, "configure")+" to supply missing details privately.")
 		}
 		plans = append(plans, p)
 	}
 	var facts TargetFacts
-	var inspected bool
+	var inspected, reachable bool
 	for _, p := range plans {
 		kind := p.Worker
 		var err error
 		if !inspected {
-			facts, err = inspect(inv.Servers[v.Server])
+			facts, err = inspect(v.Server)
 			inspected = true
-			add(v.Server, "SSH login and Python 3", err == nil, "Verify the inventory host/user, trusted SSH host key, login access and Python 3.")
+			reachable = err == nil
+			add(v.Server, "SSH login and Python 3", err == nil, "Could not inspect "+inv.Servers[v.Server].Host+". Check SSH access and Python 3. Other host checks were skipped.")
 			if err != nil {
 				break
 			}
@@ -134,14 +156,18 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 			}
 		}
 	}
-	if inspected && facts.Home != "" {
+	if reachable && facts.Home != "" {
 		add(v.Server, "Rootless Linux amd64/ARM64 account", facts.OS == "linux" && facts.UID > 0 && (facts.Arch == "amd64" || facts.Arch == "arm64"), "Use a non-root deploy account on 64-bit Linux.")
 		add(v.Server, prerequisiteName("target.user_manager"), facts.UserManager, prerequisiteHelp("target.user_manager", facts))
 		if d.Backup != nil && config.WorkerEnabled(d.Backup.Enabled) || d.Notification != nil && config.WorkerEnabled(d.Notification.Enabled) || d.Monitor != nil && config.WorkerEnabled(d.Monitor.Enabled) {
 			add(v.Server, prerequisiteName("target.linger"), facts.Linger, prerequisiteHelp("target.linger", facts))
 		}
 		if d.Backup != nil && config.WorkerEnabled(d.Backup.Enabled) {
-			for _, name := range []string{"loginctl", "python3", "cgroup_v2", "quadlet"} {
+			// Setup checks describe capture prerequisites even when ResolvePlan
+			// permits a shared activity stop with fewer tools. Reporting being
+			// disabled must not make an enabled backup worker look installable
+			// without its sandbox or transport executables.
+			for _, name := range []string{"loginctl", "python3", "cgroup_v2", "quadlet", "podman", "ssh", "ssh-keygen", "bwrap"} {
 				add(v.Server, name, facts.Tools[name], prerequisiteHelp("target.tools."+name, facts))
 			}
 		}
@@ -156,11 +182,13 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 				add(v.Server, "Private HTTP headers for "+name, e == nil, "Use an owned mode-0600 JSON object of HTTP headers.")
 			}
 		}
-		for _, tool := range []string{"ssh", "systemctl", "busctl"} {
-			add(v.Server, tool, facts.Tools[tool], prerequisiteHelp("target.tools."+tool, facts))
+		if reachable {
+			for _, tool := range []string{"ssh", "systemctl", "busctl"} {
+				add(v.Server, tool, facts.Tools[tool], prerequisiteHelp("target.tools."+tool, facts))
+			}
 		}
 		for _, alias := range m.Targets {
-			f, e := inspect(inv.Servers[alias])
+			f, e := inspect(alias)
 			add(alias, "SSH login and Python 3", e == nil, "Verify trusted rootless SSH access and Python 3.")
 			if e != nil {
 				continue
@@ -191,8 +219,7 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			source := inv.Servers[alias]
-			f, err := inspect(source)
+			f, err := inspect(alias)
 			add(alias, "SSH login and Python 3", err == nil, "Verify trusted SSH access and install Python 3 on this source.")
 			if err != nil {
 				continue
@@ -210,7 +237,29 @@ func (c CLI) checkWorkers(ctx context.Context, v Invocation, inv config.ServerIn
 		return err
 	}
 	if r.State != "checks_passed" {
-		r.Next = "Resolve the listed items, then repeat deploy workers check " + v.Server
+		r.Next = "Resolve the listed items, then repeat " + workersCommand(v, "check")
+	}
+	if v.Operation == "setup" {
+		if beforeInputs {
+			r.Next = "Resolve these items, then run " + commandPrefix(v.Options) + " setup " + v.Server
+		}
+		// In the guide, surface only failures. The standalone check still
+		// lists every inspected prerequisite.
+		total := len(r.Checks)
+		failed := r.Checks[:0]
+		for _, check := range r.Checks {
+			if !check.Passed {
+				failed = append(failed, check)
+			}
+		}
+		if len(failed) == 0 {
+			if beforeInputs {
+				return nil
+			}
+			_, err := fmt.Fprintf(c.Out, "All %d prerequisite checks passed.\n", total)
+			return err
+		}
+		r.Checks = failed
 	}
 	if err := printSetupReport(c.Out, r, v.Options.JSON); err != nil {
 		return err
@@ -244,6 +293,10 @@ func prerequisiteName(field string) string {
 	switch field {
 	case "backup_worker.sources":
 		return "Backup source servers"
+	case "monitor_worker.targets":
+		return "Servers to monitor"
+	case "notification_worker.providers.telegram.bot_name":
+		return "Telegram bot username"
 	case "notification_worker.providers":
 		return "Notification provider"
 	case "notification_worker.routes.alerts.primary":

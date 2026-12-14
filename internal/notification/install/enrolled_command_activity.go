@@ -1,8 +1,6 @@
 package install
 
 import (
-	"context"
-
 	"github.com/dryaf/deploy/internal/notification/worker"
 )
 
@@ -17,8 +15,4 @@ func ValidateManagedEnrolledCommandActivity(m ManagedManifest, before, after Run
 		return ValidateManagedEnrolledCommands(m, after, before)
 	}
 	return ValidateManagedEnrolledCommands(m, before, after)
-}
-
-func MigrateEnrolledCommandActivity(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, "enrolled-command-activity")
 }

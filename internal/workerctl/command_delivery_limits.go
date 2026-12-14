@@ -1,7 +1,6 @@
 package workerctl
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
@@ -11,9 +10,6 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
-func commandDeliveryPolicyJournal(j OperationJournal) bool {
-	return j.Pins.Action == "apply" && len(j.Children) == 1 && (j.Children[0].Name == "notification-command-provider" || j.Children[0].Name == "notification-command-destination" || j.Children[0].Name == "notification-command-routes" || j.Children[0].Name == "notification-command-derived-freshness" || j.Children[0].Name == "notification-command-report-route" || j.Children[0].Name == "notification-command-producer" || j.Children[0].Name == "notification-command-limits" || j.Children[0].Name == "notification-command-freshness")
-}
 func deliveryPolicyCandidate(j OperationJournal, kind string) bool {
 	if isCommandDeliveryPolicy(kind) {
 		return admittedCommandHistory(j)
@@ -37,28 +33,6 @@ func readDeliveryPolicyDeclaration(d *safefs.Directory, j OperationJournal, kind
 		return readCommandDeclaration(d, j)
 	}
 	return readDeclaration(d, j.Pins.DesiredHash, j.Pins.DesiredScope)
-}
-func defaultCommandDeliveryLimits(helper string) deliveryProviderLifecycle {
-	l := defaultDeliveryLimits(helper)
-	l.kind = "command-limits"
-	l.review = install.ReviewCommandDeliveryLimits
-	l.rotate = install.ChangePausedCommandDeliveryLimits
-	l.inspectRotate = install.InspectPausedCommandDeliveryLimits
-	l.inputs = func(ctx context.Context, r ControlRequest, p ResolvedPaths, d *safefs.Directory, j OperationJournal) error {
-		if err := verifyLEDOutputInputs(r, p, d, r.Desired); err != nil {
-			return err
-		}
-		return nil
-	}
-	l.scopeInspect = backup.InspectRetainedCommandPolicyScope
-	l.commandReceiver = func(ctx context.Context, d *safefs.Directory, j OperationJournal) error {
-		_, err := retainedCommandReceiver(ctx, d, j, defaultNotificationCommands())
-		return err
-	}
-	// These transitions preserve the retained native service. No native repair
-	// may run before command authority and the changed YAML have been reviewed.
-	l.nativeResume = nil
-	return l
 }
 func deliveryPolicyRuntimeOrigin(d *safefs.Directory, j OperationJournal, kind string) (OperationJournal, error) {
 	if !isCommandDeliveryPolicy(kind) {

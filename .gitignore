@@ -8,6 +8,7 @@ _prompt_response.txt
 PLAN.md
 
 /dist/
+__pycache__/
 .codex
 .aws
 .agents

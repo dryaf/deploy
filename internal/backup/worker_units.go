@@ -77,6 +77,12 @@ func unitQuote(s string) string {
 	return strconv.Quote(strings.ReplaceAll(strings.ReplaceAll(s, "%", "%%"), "$", "$$"))
 }
 
+// Quadlet's Volume is a single raw value. Its generator quotes the resulting
+// argv itself; quoting here would make literal quotes part of the mount options.
+func quadletVolume(s string) string {
+	return strings.ReplaceAll(s, "%", "%%")
+}
+
 func renderWorkerUnits(c WorkerInstallation, paths WorkerUnitPaths, image, relayImage string) (map[string]string, error) {
 	exclusions, err := paths.nativeExclusions()
 	if err != nil {
@@ -118,7 +124,7 @@ func renderWorkerUnits(c WorkerInstallation, paths WorkerUnitPaths, image, relay
 			b.WriteString("UserNS=keep-id\nUser=%U\nGroup=%G\nPodmanArgs=--security-opt=unmask=/proc/*\n")
 		}
 		for _, mount := range mounts {
-			b.WriteString("Volume=" + strconv.Quote(strings.ReplaceAll(mount, "%", "%%")) + "\n")
+			b.WriteString("Volume=" + quadletVolume(mount) + "\n")
 		}
 		b.WriteString("Exec=" + command + "\n\n[Service]\nType=oneshot\nRemainAfterExit=no\nTimeoutStartSec=" + strconv.Itoa(int(timeout.Seconds())) + "\nTimeoutStopSec=20\nKillMode=control-group\nMemoryMax=" + memory + "\nTasksMax=512\nCPUQuota=100%\nUMask=0077\n")
 		units[name+".container"] = b.String()
@@ -151,7 +157,7 @@ func renderWorkerUnits(c WorkerInstallation, paths WorkerUnitPaths, image, relay
 	}
 	if p.Notifications.Signal != nil {
 		marker, _ := quadlet.EncodeMetadata(quadlet.QuadletMetadata{Schema: 1, ManagedBy: "deploy", Role: "notification-relay", Service: "deploy-backup-signal"})
-		units["deploy-backup-signal.container"] = marker + "[Unit]\nDescription=deploy Signal relay\nWants=network-online.target\nAfter=network-online.target\n\n[Container]\nImage=" + relayImage + "\nPull=never\nReadOnly=true\nNoNewPrivileges=true\nDropCapability=ALL\nVolume=" + strconv.Quote(paths.RelayState+":/signal-state:rw") + "\nVolume=" + strconv.Quote(paths.RelaySocket+":/relay:rw") + "\nVolume=" + strconv.Quote(p.Notifications.Signal.AccountFile+":/secrets/signal-account:ro") + "\nVolume=" + strconv.Quote(p.Notifications.Signal.RecipientFile+":/secrets/signal-recipient:ro") + "\nExec=backup-worker __signal_relay\nTmpfs=/tmp:rw,size=256m,nosuid,nodev\nLabel=io.deploy.managed-by=deploy\nLabel=io.deploy.role=notification-relay\nLabel=io.deploy.service=deploy-backup-signal\n\n[Service]\nRestart=on-failure\nRestartSec=10s\nMemoryMax=768M\nTasksMax=256\nCPUQuota=50%\nTimeoutStartSec=120\nTimeoutStopSec=20\n"
+		units["deploy-backup-signal.container"] = marker + "[Unit]\nDescription=deploy Signal relay\nWants=network-online.target\nAfter=network-online.target\n\n[Container]\nImage=" + relayImage + "\nPull=never\nReadOnly=true\nNoNewPrivileges=true\nDropCapability=ALL\nVolume=" + quadletVolume(paths.RelayState+":/signal-state:rw") + "\nVolume=" + quadletVolume(paths.RelaySocket+":/relay:rw") + "\nVolume=" + quadletVolume(p.Notifications.Signal.AccountFile+":/secrets/signal-account:ro") + "\nVolume=" + quadletVolume(p.Notifications.Signal.RecipientFile+":/secrets/signal-recipient:ro") + "\nExec=backup-worker __signal_relay\nTmpfs=/tmp:rw,size=256m,nosuid,nodev\nLabel=io.deploy.managed-by=deploy\nLabel=io.deploy.role=notification-relay\nLabel=io.deploy.service=deploy-backup-signal\n\n[Service]\nRestart=on-failure\nRestartSec=10s\nMemoryMax=768M\nTasksMax=256\nCPUQuota=50%\nTimeoutStartSec=120\nTimeoutStopSec=20\n"
 	}
 	calendar := map[string]string{"hourly": "*-*-* *:00:00 UTC", "daily": "*-*-* 00:00:00 " + p.Timezone, "weekly": "Mon *-*-* 00:00:00 " + p.Timezone}[p.Schedule]
 	units["deploy-backup.timer"] = "[Unit]\nDescription=Scheduled deploy snapshots\n\n[Timer]\nOnCalendar=" + calendar + "\nRandomizedDelaySec=60\nPersistent=true\nUnit=deploy-backup.service\n\n[Install]\nWantedBy=timers.target\n"

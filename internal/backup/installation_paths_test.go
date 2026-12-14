@@ -34,7 +34,7 @@ func TestBackupInstallationPathsResolveAndRenderTargetOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(units["deploy-backup.container"], `"/home/pi/worker config/container.json:/config/runtime.json:ro"`) {
+	if !strings.Contains(units["deploy-backup.container"], "\nVolume=/home/pi/worker config/container.json:/config/runtime.json:ro\n") {
 		t.Fatal("container config incorrectly follows runtime override", units["deploy-backup.container"])
 	}
 	for _, name := range []string{"deploy-backup-health.service", "deploy-backup-maintenance.service"} {

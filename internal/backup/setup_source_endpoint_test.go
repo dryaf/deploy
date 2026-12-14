@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +17,60 @@ import (
 	"github.com/dryaf/deploy/internal/testutil"
 	"golang.org/x/crypto/ssh"
 )
+
+func TestUnpublishedEndpointInspectionReturnsOnlyToExactPredecessor(t *testing.T) {
+	for _, damage := range []string{"none", "changed-request", "installing", "recovery", "changed-file", "file-intent", "lost-marker"} {
+		t.Run(damage, func(t *testing.T) {
+			home, original, _ := sourceExpansionFixture(t)
+			raw, err := json.Marshal(original)
+			testutil.Must(t, err)
+			var moved WorkerSetupRequest
+			testutil.Must(t, json.Unmarshal(raw, &moved))
+			moved.Sources[0].Host = "wrong-source.invalid"
+			root, state, _, _ := expansionRoots(t, home)
+			var j WorkerSetupJournal
+			testutil.Must(t, state.ReadJSON("setup.json", &j))
+			before := policyReviewTree(t, home)
+			testutil.Must(t, beginWorkerSetupUpdate(root, state, &j, moved))
+			if !j.EndpointInspectionOnly {
+				t.Fatal("read-only endpoint intent not retained")
+			}
+			switch damage {
+			case "changed-request":
+				original.Sources[0].Port++
+			case "installing":
+				j.Stage = "installing"
+			case "recovery":
+				j.RecoveryNeeded = true
+			case "changed-file":
+				for path := range j.OwnedFiles {
+					testutil.Must(t, os.WriteFile(filepath.Join(home, path), []byte("foreign replacement"), 0600))
+					break
+				}
+			case "file-intent":
+				j.Files = map[string]setupFileChange{"unexpected": {AfterHash: strings.Repeat("a", 64)}}
+			case "lost-marker":
+				j.EndpointInspectionOnly = false
+			}
+			testutil.Must(t, state.WriteJSON("setup.json", j, true))
+			pending := policyReviewTree(t, home)
+			err = abandonUnpublishedEndpointInspection(root, state, &j, original)
+			if damage != "none" {
+				if err == nil || !reflect.DeepEqual(pending, policyReviewTree(t, home)) {
+					t.Fatal("unsafe cancellation changed pending state", err)
+				}
+				return
+			}
+			testutil.Must(t, err)
+			if j.Stage != "complete" || j.Updating || j.EndpointInspectionOnly || j.RequestHash != workerSetupRequestHash(original) {
+				t.Fatal("predecessor not restored")
+			}
+			if !reflect.DeepEqual(before, policyReviewTree(t, home)) {
+				t.Fatal("read-only cancellation did not restore exact predecessor files")
+			}
+		})
+	}
+}
 
 func TestSourceEndpointMovePinsUnchangedPolicyAndArtifacts(t *testing.T) {
 	for _, change := range []string{"endpoint", "policy", "worker-helper", "source-helper", "image", "source-set", "enrollment-source", "enrollment-worker"} {

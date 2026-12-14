@@ -279,6 +279,10 @@ func DoMaintenanceDisable(envName string) {
 	_, env := LoadEnv(envName)
 	serviceName := env.Quadlet.ServiceName + "-maint"
 
+	if ui.DryRun {
+		ui.LogInfo("[DRY] Disable and remove %s on %s", serviceName, env.Host)
+		return
+	}
 	ui.LogInfo("🚧 Disabling Maintenance Page on %s...", env.Host)
 
 	script := strings.Join([]string{

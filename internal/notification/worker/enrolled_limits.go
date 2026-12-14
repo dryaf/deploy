@@ -58,31 +58,49 @@ func ValidateEnrolledLimitsChange(before, after Config) error {
 	return nil
 }
 func (v enrolledLimits) digest() string { return protocol.Hash(v.Receipt) }
+
+// Each valid base receipt has one LED-pinned counterpart five numbers
+// higher. Reject the gaps, in particular 22 and 27, before interpreting pins.
+func enrolledReceiptVersion(version int) (base int, output bool) {
+	switch version {
+	case 1, 2, 3, 4, 5, 11, 12, 13:
+		return version, false
+	case 6, 7, 8, 9, 10, 16, 17, 18:
+		return version - 5, true
+	}
+	if p := DeliveryPolicy(version); p.direct() || p.RequiresCommandHistory() {
+		return version, false
+	}
+	if p := DeliveryPolicy(version - 5); p.direct() || p.RequiresCommandHistory() {
+		return int(p), true
+	}
+	return 0, false
+}
+
 func (v enrolledLimits) validate() error {
 	r := v.Receipt
-	if (r.Version < 1 || r.Version > 10 && r.Version != 11 && r.Version != 16 && r.Version != 12 && r.Version != 17 && r.Version != 13 && r.Version != 18 && r.Version != 21 && r.Version != 26 && r.Version != 24 && r.Version != 29 && r.Version != 23 && r.Version != 28 && r.Version != 25 && r.Version != 30 && r.Version != 31 && r.Version != 36 && r.Version != 32 && r.Version != 37 && r.Version != 33 && r.Version != 38 && r.Version != 34 && r.Version != 39 && r.Version != 35 && r.Version != 40) || !safefs.ValidID(r.Operation, "n") || !r.Identity.Valid() || r.Previous != "" && !safefs.DigestPattern.MatchString(r.Previous) || r.Version != 5 && r.Version != 10 && r.Version != 25 && r.Version != 30 && r.Version != 35 && r.Version != 40 && protocol.Hash(r.Before) == protocol.Hash(r.After) {
+	version, output := enrolledReceiptVersion(r.Version)
+	policy := DeliveryPolicy(version)
+	providerChange := version == 5 || policy == DeliveryProviders || policy == CommandDeliveryProviders
+	if version == 0 || !safefs.ValidID(r.Operation, "n") || !r.Identity.Valid() || r.Previous != "" && !safefs.DigestPattern.MatchString(r.Previous) || !providerChange && protocol.Hash(r.Before) == protocol.Hash(r.After) {
 		return fmt.Errorf("invalid enrolled limits intent")
 	}
-	version := r.Version
-	commandPolicy := version == 31 || version == 36 || version == 32 || version == 37 || version == 33 || version == 38 || version == 34 || version == 39 || version == 35 || version == 40
+	commandPolicy := policy.RequiresCommandHistory()
 	if commandPolicy {
 		if !safefs.DigestPattern.MatchString(r.CommandHistoryHash) || r.Before.Interaction == nil || r.After.Interaction == nil || r.DeliveryOwner == nil || r.DeliveryOwner.validate() != nil || r.DeliveryOwner.Identity != r.Identity {
 			return fmt.Errorf("command policy migration lost retained authority")
 		}
-		version -= 30
 	} else if r.CommandHistoryHash != "" {
 		return fmt.Errorf("unexpected command authority in policy migration")
 	}
-	if version == 21 || version == 26 || version == 24 || version == 29 || version == 23 || version == 28 || version == 25 || version == 30 {
+	if policy.direct() {
 		if r.DeliveryOwner == nil || r.DeliveryOwner.validate() != nil || r.DeliveryOwner.Identity != r.Identity || r.Before.Interaction != nil || r.After.Interaction != nil {
 			return fmt.Errorf("production limits require unchanged direct-alert delivery ownership")
 		}
-		version -= 20
 	} else if !commandPolicy && r.DeliveryOwner != nil {
 		return fmt.Errorf("unexpected delivery ownership on verification policy")
 	}
-	if version > 5 && version != 11 && version != 12 && version != 13 {
-		version -= 5
+	if output {
 		if !safefs.DigestPattern.MatchString(r.LEDOutputHash) || !safefs.ValidID(r.LEDOutputOperation, "n") {
 			return fmt.Errorf("invalid enrolled policy output pin")
 		}
@@ -203,11 +221,9 @@ func EnrolledLimitsRequired(state string) (bool, error) {
 	}
 	return v != nil, nil
 }
-func checkEnrolledLimitsCapacity(ctx context.Context, s *Store, after Config) error {
-	return checkLimitsCapacity(ctx, s, after, false)
-}
-func checkLimitsCapacity(ctx context.Context, s *Store, after Config, delivery bool, commandLimits ...bool) error {
-	commands := len(commandLimits) == 1 && commandLimits[0]
+func checkLimitsCapacity(ctx context.Context, s *Store, after Config, policy DeliveryPolicy) error {
+	commands := policy.RequiresCommandHistory()
+	delivery := policy.direct() || commands
 	if err := checkLEDMigrations(ctx, s.db, s.config, s.identity, false); err != nil {
 		return err
 	}
@@ -257,13 +273,11 @@ func checkLimitsCapacity(ctx context.Context, s *Store, after Config, delivery b
 		}
 		// Delivery authority is immutable here. Completed LED history is retained
 		// independently and validated before the policy transaction.
-		for _, query := range []string{"SELECT count(*) FROM metadata WHERE key = 'managed-delivery-owner'"} {
-			if err := s.db.QueryRowContext(ctx, query).Scan(&count); err != nil {
-				return err
-			}
-			if count != 0 {
-				return fmt.Errorf("enrolled policy requires no delivery history")
-			}
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM metadata WHERE key = 'managed-delivery-owner'").Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return fmt.Errorf("enrolled policy requires no delivery history")
 		}
 	}
 	if err := verifyReceiptCompaction(ctx, s.db, after, s.identity); err != nil {
@@ -332,8 +346,9 @@ func migrateEnrolledPolicy(ctx context.Context, state string, id protocol.Identi
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
+	policy := DeliveryPolicy(version)
 	wanted := enrolledLimits{Receipt: EnrolledLimitsReceipt{Version: version, Operation: operation, Identity: id, Before: before, After: after}}
-	if version == 31 || version == 32 || version == 33 || version == 34 || version == 35 {
+	if policy.RequiresCommandHistory() {
 		if len(commandHistory) != 1 || !safefs.DigestPattern.MatchString(commandHistory[0]) {
 			return zero, fmt.Errorf("command policy migration requires its exact retained command head")
 		}
@@ -342,7 +357,7 @@ func migrateEnrolledPolicy(ctx context.Context, state string, id protocol.Identi
 		return zero, fmt.Errorf("unexpected command policy authority")
 	}
 
-	if version == 21 || version == 24 || version == 23 || version == 25 || version == 31 || version == 32 || version == 33 || version == 34 || version == 35 {
+	if policy.direct() || policy.RequiresCommandHistory() {
 		owner, err := InspectManagedDeliveryOwner(state)
 		if err != nil {
 			return zero, err
@@ -397,7 +412,7 @@ func migrateEnrolledPolicy(ctx context.Context, state string, id protocol.Identi
 			}
 			return current.Receipt, s.Close()
 		}
-		s, err = openStoreWithPolicyTransitions(state, before, false, nil, true, id, "", nil, nil, nil, current)
+		s, err = openStore(state, before, storeAdmission{expected: id, enrolledPolicy: current})
 	} else {
 		if current != nil {
 			if !current.Complete {
@@ -427,7 +442,7 @@ func migrateEnrolledPolicy(ctx context.Context, state string, id protocol.Identi
 					return zero, err
 				}
 			}
-			if version == 31 || version == 32 || version == 33 || version == 34 || version == 35 {
+			if policy.RequiresCommandHistory() {
 				if err = checkDisabledDeliveryCommandHead(s, wanted.Receipt.CommandHistoryHash); err != nil {
 					s.Close()
 					return zero, err

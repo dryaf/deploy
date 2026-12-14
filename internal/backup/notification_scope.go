@@ -47,7 +47,7 @@ type setupNotificationScopeReceipt struct {
 
 func (v setupNotificationScope) validate() error {
 	b := v.Before
-	if (v.Version < 1 || v.Version > 25) || !safefs.ValidID(v.Operation, "n") || !safefs.DigestPattern.MatchString(v.BeforeGateway) || b.NotificationScope != nil || ((v.Version == 1 || v.Version >= 6 && v.Version <= 15) && (b.Shared != nil || b.Schema != 1)) || (v.Version >= 2 && b.Schema != 1 && b.Schema != 2) || b.Stage != "complete" || !b.StateInitialized || b.Updating || b.RecoveryNeeded || b.SourceExpansion != nil || b.SourceRetirement != nil || b.SharedPolicyUpdate != nil || b.SharedPolicyExpansion != nil || b.TelegramRotation != nil || b.Producer == nil || b.Producer.Validate(b.WorkerID) != nil || b.Declaration == nil || b.Declaration.Desired == nil || b.Declaration.Desired.Notification == nil || b.Declaration.NotificationDesiredHash == "" || v.After.Declaration == nil || v.After.Declaration.Desired == nil || v.After.Declaration.Desired.Notification == nil {
+	if !validNotificationScope(v.Version) || !safefs.ValidID(v.Operation, "n") || !safefs.DigestPattern.MatchString(v.BeforeGateway) || b.NotificationScope != nil || (verificationOwnerScope(v.Version) && (b.Shared != nil || b.Schema != 1)) || (v.Version >= scopeCommandActivity && b.Schema != 1 && b.Schema != 2) || b.Stage != "complete" || !b.StateInitialized || b.Updating || b.RecoveryNeeded || b.SourceExpansion != nil || b.SourceRetirement != nil || b.SharedPolicyUpdate != nil || b.SharedPolicyExpansion != nil || b.TelegramRotation != nil || b.Producer == nil || b.Producer.Validate(b.WorkerID) != nil || b.Declaration == nil || b.Declaration.Desired == nil || b.Declaration.Desired.Notification == nil || b.Declaration.NotificationDesiredHash == "" || v.After.Declaration == nil || v.After.Declaration.Desired == nil || v.After.Declaration.Desired.Notification == nil {
 		return fmt.Errorf("notification policy migration requires a completed backup reservation")
 	}
 	if err := validateSetupDesired(b.Declaration); err != nil {
@@ -66,29 +66,7 @@ func (v setupNotificationScope) validate() error {
 	if !reportPolicyScope(v.Version) && v.Reports != nil {
 		return fmt.Errorf("unexpected report credential migration")
 	}
-	if reportPolicyScope(v.Version) {
-		validate := config.ValidateDeliveryProviderDeclaration
-		if productionFreshnessScope(v.Version) {
-			validate = config.ValidateDerivedFreshnessDeclaration
-		}
-		if v.Version == 24 {
-			validate = config.ValidateDeliveryReportRouteDeclaration
-		}
-		if v.Version == 25 {
-			validate = config.ValidateCommandDerivedFreshnessDeclaration
-		}
-		if v.Version == 21 {
-			validate = config.ValidateDeliveryProviderEnrollmentDeclaration
-		}
-		if v.Version == 17 {
-			validate = config.ValidateDeliveryLimitsDeclaration
-		}
-		if v.Version == 19 {
-			validate = config.ValidateDeliveryRoutesDeclaration
-		}
-		if v.Version == 18 {
-			validate = config.ValidateDeliveryProducerDeclaration
-		}
+	if validate := reportScopeValidator(v.Version); validate != nil {
 		if err := validate(*old, *next); err != nil {
 			return err
 		}
@@ -100,7 +78,7 @@ func (v setupNotificationScope) validate() error {
 		if err := v.validateProviderReports(); err != nil {
 			return err
 		}
-	} else if v.Version == 22 {
+	} else if v.Version == scopeDeliveryDeclaration {
 		if err := config.ValidateDeliveryDeclarationChange(*old, *next); err != nil {
 			return err
 		}
@@ -117,19 +95,19 @@ func (v setupNotificationScope) validate() error {
 		}
 	} else if v.Freshness != nil {
 		return fmt.Errorf("unexpected backup runtime migration")
-	} else if v.Version == 13 {
+	} else if v.Version == scopeVerificationCommandActivity {
 		if err := config.ValidateVerificationCommandActivityDeclaration(*old, *next); err != nil {
 			return err
 		}
-	} else if v.Version == 12 {
+	} else if v.Version == scopeVerificationCommandPolicy {
 		if err := config.ValidateVerificationCommandDeclaration(*old, *next); err != nil {
 			return err
 		}
-	} else if v.Version == 11 {
+	} else if v.Version == scopeVerificationCommands {
 		if err := config.ValidateInitialCommandDeclaration(*old, *next); err != nil {
 			return err
 		}
-	} else if v.Version == 2 {
+	} else if v.Version == scopeCommandActivity {
 		copy := *next.Notification
 		if copy.Commands.Enabled == old.Notification.Commands.Enabled {
 			return fmt.Errorf("command activity requires changed enabled permission")
@@ -138,7 +116,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change command enablement separately from other notification policy")
 		}
-	} else if v.Version == 3 {
+	} else if v.Version == scopeCommandPolicy {
 		copy := *next.Notification
 		if old.Notification.Commands.Enabled || copy.Commands.Enabled || reflect.DeepEqual(old.Notification.Commands.Permissions, copy.Commands.Permissions) {
 			return fmt.Errorf("command permission change requires disabled intake and changed permissions")
@@ -147,7 +125,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change command permissions separately from other notification policy")
 		}
-	} else if v.Version == 4 {
+	} else if v.Version == scopeCommandEnrollment {
 		copy := *next.Notification
 		if old.Notification.Commands.Enabled || copy.Commands.Enabled || reflect.DeepEqual(old.Notification.Commands, copy.Commands) {
 			return fmt.Errorf("command enrollment requires disabled intake and changed policy")
@@ -156,7 +134,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change command enrollment separately from other notification policy")
 		}
-	} else if v.Version == 10 {
+	} else if v.Version == scopeVerificationProviders {
 		copy := *next.Notification
 		if reflect.DeepEqual(copy.Providers, old.Notification.Providers) {
 			return fmt.Errorf("shared provider change requires new credential references")
@@ -165,7 +143,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change shared providers separately from other policy")
 		}
-	} else if v.Version == 8 {
+	} else if v.Version == scopeVerificationRoutes {
 		copy := *next.Notification
 		if reflect.DeepEqual(copy.Routes, old.Notification.Routes) {
 			return fmt.Errorf("shared routing requires changed routes")
@@ -174,7 +152,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change shared routes separately from other policy")
 		}
-	} else if v.Version == 7 || v.Version == 9 {
+	} else if v.Version == scopeVerificationFreshness || v.Version == scopeVerificationProducer {
 		copy := *next.Notification
 		if reflect.DeepEqual(copy.Producers, old.Notification.Producers) {
 			return fmt.Errorf("shared freshness requires changed producer policy")
@@ -183,7 +161,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change shared producer timing separately from other policy")
 		}
-	} else if v.Version == 6 {
+	} else if v.Version == scopeVerificationLimits {
 		copy := *next.Notification
 		if copy.Limits == old.Notification.Limits {
 			return fmt.Errorf("shared limits require changed budgets")
@@ -192,7 +170,7 @@ func (v setupNotificationScope) validate() error {
 		if !reflect.DeepEqual(copy, *old.Notification) {
 			return fmt.Errorf("change shared limits separately from other policy")
 		}
-	} else if v.Version == 5 {
+	} else if v.Version == scopeDeliveryLED {
 		copy := *next.Notification
 		if copy.StatusLEDs.Enabled == old.Notification.StatusLEDs.Enabled {
 			return fmt.Errorf("delivery LED output requires a changed enabled setting")
@@ -264,7 +242,7 @@ func verifyNotificationScopeHistory(root *safefs.Directory, j WorkerSetupJournal
 	if err := root.ReadJSON(".local/state/deploy/backup-worker/notification-scope-"+ref.Operation+".json", &receipt); err != nil {
 		return err
 	}
-	if receipt.Intent.Version == 22 && receipt.Gateway != receipt.Intent.BeforeGateway {
+	if receipt.Intent.Version == scopeDeliveryDeclaration && receipt.Gateway != receipt.Intent.BeforeGateway {
 		return fmt.Errorf("declaration receipt changed gateway")
 	}
 	if receipt.Version != 1 || receipt.Intent.validate() != nil || receipt.Intent.Operation != ref.Operation || notify.Hash(receipt) != ref.Receipt || !safefs.DigestPattern.MatchString(receipt.Gateway) || receipt.Intent.Before.WorkerID != j.WorkerID || receipt.Intent.Before.ArchiveID != j.ArchiveID || receipt.Intent.After.Declaration.NotificationDesiredHash != j.Declaration.NotificationDesiredHash {
@@ -284,20 +262,30 @@ func InspectVerificationNotificationScope(home, operation, beforeGateway, scope 
 // through an exact chain of output-only changes. It never restores an earlier
 // backup snapshot and does not accept command or backup policy changes as edges.
 func InspectRetainedDeliveryOutputScope(home, operation, beforeGateway, scope string) (string, bool, error) {
-	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, []int{5})
+	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, []int{scopeDeliveryLED})
+}
+
+// Only these explicit operations can connect retained delivery receipts.
+// New report operations must opt in after a separate history review.
+func retainedDeliveryKinds() []int {
+	return []int{
+		scopeDeliveryLED, scopeDeliveryProvider, scopeDeliveryLimits, scopeDeliveryProducer,
+		scopeDeliveryRoutes, scopeDeliveryDestination, scopeDeliveryEnrollment,
+		scopeDeliveryDeclaration, scopeDeliveryFreshness, scopeDeliveryReportRoute, scopeCommandDerivedFreshness,
+	}
 }
 
 // InspectRetainedDeliveryPolicyScope also follows exact credential-only report
 // exclusion migrations; it never treats unrelated backup edits as ancestry.
 func InspectRetainedDeliveryPolicyScope(home, operation, beforeGateway, scope string) (string, bool, error) {
-	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, []int{5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
+	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, retainedDeliveryKinds())
 }
 
 // Command-bearing policy review follows exact command activity/permission and
 // provider-policy receipts as well as equivalent declarations. This grants no
 // current command authority; the receiver and SQL head are checked separately.
 func InspectRetainedCommandPolicyScope(home, operation, beforeGateway, scope string) (string, bool, error) {
-	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, []int{2, 3, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25})
+	return inspectVerificationNotificationScope(home, operation, beforeGateway, scope, append(retainedDeliveryKinds(), scopeCommandActivity, scopeCommandPolicy, scopeCommandEnrollment))
 }
 
 func inspectVerificationNotificationScope(home, operation, beforeGateway, scope string, retainedKinds []int) (string, bool, error) {
@@ -406,31 +394,31 @@ func inspectVerificationNotificationScope(home, operation, beforeGateway, scope 
 // The backup setup lease spans that transition and the final scope publication.
 // No runtime, source key, archive data or production admission is changed here.
 func ReconcileVerificationNotificationScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 1)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationLED)
 }
 
 // ReconcileCommandNotificationScope coordinates command enable/disable without
 // changing backup runtime or the original completed delivery handoff.
 func ReconcileCommandNotificationScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 2)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeCommandActivity)
 }
 
 // ReconcileCommandPolicyScope coordinates a reviewed permission reduction with
 // the backup declaration. The gateway independently enforces narrowing.
 func ReconcileCommandPolicyScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 3)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeCommandPolicy)
 }
 
 // ReconcileCommandEnrollmentScope retains command alias/conversation reductions
 // with the backup declaration. The gateway independently checks the subset.
 func ReconcileCommandEnrollmentScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 4)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeCommandEnrollment)
 }
 
 // ReconcileDeliveryLEDOutputScope retains an output-only change without replacing
 // backup ownership or the original qualified reporting handoff.
 func ReconcileDeliveryLEDOutputScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 5)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeDeliveryLED)
 }
 
 func reconcileNotificationScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error), version int, boundaries ...func(string) error) (string, error) {
@@ -515,7 +503,7 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 			if !reflect.DeepEqual(want, j) {
 				return "", fmt.Errorf("notification scope completion no longer matches backup setup")
 			}
-			if v.Version == 14 {
+			if v.Version == scopeDerivedFreshness {
 				// A lost final reply can leave only the runtime gate pending.
 				// Reuse its lease before verifying and removing that gate.
 				paths, e := declarationPaths(home, j.Declaration)
@@ -600,7 +588,7 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 				return "", fmt.Errorf("derived freshness requires the retained backup declaration")
 			}
 			validate := config.ValidateDerivedFreshnessDeclaration
-			if version == 25 {
+			if version == scopeCommandDerivedFreshness {
 				validate = config.ValidateCommandDerivedFreshnessDeclaration
 			}
 			if err = validate(*j.Declaration.Desired, request.Desired); err != nil {
@@ -682,7 +670,7 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 	if err != nil {
 		return "", err
 	}
-	if version == 1 || version >= 6 && version <= 15 {
+	if verificationOwnerScope(version) {
 		err = requirePendingSharedSetup(state, &j)
 	} else {
 		err = requireCommandScopeOwner(state, j)
@@ -695,7 +683,7 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 	if err != nil {
 		return "", err
 	}
-	if activity != "staged-awaiting-qualification" && !((version >= 2 && version <= 5 || reportPolicyScope(version) || version == 22) && activity == "active") {
+	if activity != "staged-awaiting-qualification" && !(activeNotificationScope(version) && activity == "active") {
 		return "", fmt.Errorf("notification scope migration requires the supported staged or active backup lifecycle")
 	}
 	if err = d.WriteJSON("setup.json", j, true); err != nil {
@@ -737,13 +725,13 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 	if err != nil {
 		return "", err
 	}
-	if version == 22 && gateway != v.BeforeGateway {
+	if version == scopeDeliveryDeclaration && gateway != v.BeforeGateway {
 		return "", fmt.Errorf("declaration continuation changed gateway ownership")
 	}
 	if !safefs.DigestPattern.MatchString(gateway) {
 		return "", fmt.Errorf("notification scope migration has no canonical gateway receipt")
 	}
-	if version == 24 {
+	if version == scopeDeliveryReportRoute {
 		if err = v.publishReportRoute(root, gateway); err != nil {
 			return "", err
 		}
@@ -789,7 +777,7 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 	if err = boundary("scope-complete"); err != nil {
 		return "", err
 	}
-	if version == 14 {
+	if version == scopeDerivedFreshness {
 		if err = v.finishFreshnessGate(root); err != nil {
 			return "", err
 		}
@@ -806,43 +794,43 @@ func reconcileNotificationScopeReports(ctx context.Context, home string, request
 
 // ReconcileVerificationLimitsScope retains a budget change before delivery admission.
 func ReconcileVerificationLimitsScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 6)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationLimits)
 }
 
 // ReconcileVerificationFreshnessScope retains timing policy before delivery admission.
 func ReconcileVerificationFreshnessScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 7)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationFreshness)
 }
 
 // ReconcileVerificationRoutesScope retains route policy before delivery admission.
 func ReconcileVerificationRoutesScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 8)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationRoutes)
 }
 
 func ReconcileVerificationProducerPolicyScope(ctx context.Context, home string, request VerificationNotificationScopeChange, change func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, change, 9)
+	return reconcileNotificationScope(ctx, home, request, change, scopeVerificationProducer)
 }
 
 func ReconcileVerificationProvidersScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 10)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationProviders)
 }
 
 func ReconcileVerificationCommandsScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 11)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationCommands)
 }
 
 func ReconcileVerificationCommandPolicyScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 12)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationCommandPolicy)
 }
 
 func ReconcileVerificationCommandActivityScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 13)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationCommandActivity)
 }
 
 func ReconcileVerificationReportRouteScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 15)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeVerificationReportRoute)
 }
 
 func ReconcileDeliveryDeclarationScope(ctx context.Context, home string, r VerificationNotificationScopeChange, _ []string, change func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, r, change, 22)
+	return reconcileNotificationScope(ctx, home, r, change, scopeDeliveryDeclaration)
 }

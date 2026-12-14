@@ -293,16 +293,7 @@ func readManagedSignalBindingRetained(d *safefs.Directory, m ManagedManifest, su
 }
 func (i managedInstaller) probeSignalVerification(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
 	if m.FreshSignal != nil {
-		probe := i.signalProbe
-		if probe == nil {
-			probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-				return probeManagedCapability(ctx, d, name, hash, "__managed-fresh-signal-probe")
-			}
-		}
-		if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-			return err
-		}
-		return probe(ctx, d, managedHelperName(m), m.HelperHash)
+		return capabilityProbe("__managed-fresh-signal-probe", i.signalProbe).checkPair(ctx, d, m)
 	}
 
 	if m.SignalVerification == nil {
@@ -331,10 +322,7 @@ func (i managedInstaller) probeSignalVerification(ctx context.Context, d *safefs
 			return probeManagedCapability(ctx, d, name, hash, capability)
 		}
 	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return probe.checkPair(ctx, d, m)
 }
 func (i managedInstaller) checkSignalVerification(ctx context.Context, m ManagedManifest) error {
 	if m.SignalVerification == nil && m.FreshSignal == nil {

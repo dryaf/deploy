@@ -1,0 +1,12 @@
+FROM quay.io/podman/stable:v5.4@sha256:52536d900c9e7e7cc924bb737eb8c570eeaa3c50f6a3b0b563eb0ec9c48807e4
+RUN dnf install -y jq rsync dbus-daemon git-core openssh-clients openssh-server gawk sqlite bubblewrap python3 openssl && dnf clean all
+RUN usermod -p x podman && ssh-keygen -A && \
+    printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nPermitRootLogin no\nSetEnv XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\n' > /etc/ssh/sshd_config.d/00-deploy-e2e.conf
+# systemd/udev must not give cloned servers the same persistent NIC address.
+RUN rm -f /var/lib/dbus/machine-id && truncate -s 0 /etc/machine-id
+# Backup ownership validation requires units without foreign drop-ins. Fedora's
+# global debugging default is outside that supported profile; omit it here.
+RUN rm -f /usr/lib/systemd/user/service.d/10-timeout-abort.conf
+COPY bootstrap.sh /usr/local/bin/deploy-e2e-bootstrap
+RUN chmod 755 /usr/local/bin/deploy-e2e-bootstrap
+ENTRYPOINT ["/sbin/init"]

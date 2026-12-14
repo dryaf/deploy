@@ -1,6 +1,7 @@
 package workerctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -289,6 +290,12 @@ servers:
 		}
 	}
 	if !adopting {
+		summary := exec.Command(binary, "status", "--json")
+		summary.Dir = dir
+		body, e := summary.CombinedOutput()
+		if e != nil || !json.Valid(body) || !bytes.Contains(body, []byte("waiting_for_producers")) || bytes.Contains(body, []byte("synthetic-e2e-token")) {
+			t.Fatal("everyday status lost the gateway state or exposed a private value", e)
+		}
 		guided := runSetupGuideThroughTerminal(t, binary, filepath.Join(dir, "server.yaml"))
 		if !strings.Contains(guided, "Worker setup for manager") || !strings.Contains(guided, "waiting_for_producers") || strings.Contains(guided, "synthetic-e2e-token") {
 			t.Fatal("guide did not show the actual canonical service state privately", guided)

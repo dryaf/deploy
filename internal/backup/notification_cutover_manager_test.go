@@ -39,6 +39,42 @@ func TestBackupCutoverManagerRejectsUnprovenStop(t *testing.T) {
 		})
 	}
 }
+
+func TestBackupCutoverManagerTimerAndPathHaveNoProcessProperties(t *testing.T) {
+	for _, suffix := range []string{"timer", "path"} {
+		t.Run(suffix, func(t *testing.T) {
+			name := "deploy-backup-report." + suffix
+			source := "/home/fixture/.config/systemd/user/" + name
+			properties := map[string]string{"LoadState": "loaded", "ActiveState": "active", "FragmentPath": source, "SourcePath": "", "DropInPaths": "", "Names": name, "NeedDaemonReload": "no", "UnitFileState": "enabled"}
+			u := backupCutoverManager{run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				for _, arg := range args {
+					if strings.Contains(arg, "MainPID") || strings.Contains(arg, "ControlPID") {
+						t.Fatal("requested service-only property for", suffix)
+					}
+				}
+				var out strings.Builder
+				for k, v := range properties {
+					fmt.Fprintf(&out, "%s=%s\n", k, v)
+				}
+				return []byte(out.String()), nil
+			}}
+			if err := u.inspect(context.Background(), name, source, false, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.inspect(context.Background(), name, source, true, false); err == nil {
+				t.Fatal("active trigger accepted as stopped")
+			}
+			properties["ActiveState"] = "inactive"
+			if err := u.inspect(context.Background(), name, source, true, false); err != nil {
+				t.Fatal(err)
+			}
+			delete(properties, "NeedDaemonReload")
+			if err := u.inspect(context.Background(), name, source, true, false); err == nil {
+				t.Fatal("missing required property accepted")
+			}
+		})
+	}
+}
 func TestBackupCutoverReportForeignFiles(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".config/systemd/user")

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dryaf/deploy/internal/backup/protocol"
 	"github.com/dryaf/deploy/internal/backup/source"
 	"github.com/dryaf/deploy/internal/safefs"
 )
@@ -384,18 +383,14 @@ func finishSourceRetirementExchange(home string, root, stateRoot *safefs.Directo
 	if err := SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "retiring-sources", WorkerID: j.WorkerID, ArchiveID: j.ArchiveID, RetiringSources: j.SourceRetirement.Sources}); err != nil {
 		return err
 	}
-	raw, err := protocol.ReadBackupFrame(os.Stdin)
-	if err != nil {
-		return err
-	}
 	var step WorkerSetupStep
-	if err = protocol.StrictBackupJSON(raw, &step); err != nil {
+	if err := readSetupFrame(os.Stdin, &step); err != nil {
 		return err
 	}
 	if step.Operation != "sources-retired" || step.Alias != "" || step.Enrollment != nil {
 		return fmt.Errorf("expected source retirement acknowledgements")
 	}
-	if err = commitSourceRetirement(stateRoot, j, step.RetiredSources); err != nil {
+	if err := commitSourceRetirement(stateRoot, j, step.RetiredSources); err != nil {
 		return err
 	}
 	return SendSetupFrame(WorkerSetupResponse{Schema: 1, Stage: "complete", WorkerID: j.WorkerID, ArchiveID: j.ArchiveID})

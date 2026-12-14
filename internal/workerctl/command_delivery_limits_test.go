@@ -51,7 +51,7 @@ func newCommandPolicyFixture(t *testing.T, mode, kind string) *commandBudgetFixt
 	m := newMappingFixtureWithOptions(t, mappingFixtureOptions{configure: func(r *ControlRequest) {
 		declareFixtureReadCommands(t, r)
 		if kind == "command-freshness" || kind == "command-producer" || kind == "command-report-route-declaration" {
-			r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, PolicyHealth: true}}
+			r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000, MaxSilenceSeconds: 120, MaxEvidenceSeconds: 93600, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 		}
 		if reportRoutePolicy(kind) {
 			r.Desired.Notification.Routes = map[string]config.NotificationRoute{"alerts": {Primary: "telegram"}, "audit": {Primary: "telegram"}}
@@ -190,24 +190,24 @@ func newCommandPolicyFixture(t *testing.T, mode, kind string) *commandBudgetFixt
 			}
 			paused := f.o.Manifest
 			paused.Mode, paused.DeliveryActivation, paused.Commands = "verification", nil, nil
-			validate := install.ValidatePausedCommandDeliveryLimits
+			validate := install.DeliveryChange("command-limits").Validate
 			if f.provider.kind == "command-provider" {
-				validate = install.ValidatePausedCommandDeliveryProviders
+				validate = install.DeliveryChange("command-provider").Validate
 			}
 			if f.provider.kind == "command-destination" {
-				validate = install.ValidatePausedCommandDeliveryDestination
+				validate = install.DeliveryChange("command-destination").Validate
 			}
 			if f.provider.kind == "command-routes" {
-				validate = install.ValidatePausedCommandDeliveryRoutes
+				validate = install.DeliveryChange("command-routes").Validate
 			}
 			if f.provider.kind == "command-freshness" || f.provider.kind == "command-derived-freshness" {
-				validate = install.ValidatePausedCommandDeliveryFreshness
+				validate = install.DeliveryChange("command-freshness").Validate
 			}
 			if f.provider.kind == "command-producer" || f.provider.kind == "command-report-route" {
-				validate = install.ValidatePausedCommandDeliveryProducerPolicy
+				validate = install.DeliveryChange("command-producer").Validate
 			}
 			if isDeliveryDeclaration(f.provider.kind) {
-				validate = install.ValidateCommandDeliveryDeclaration
+				validate = install.DeliveryChange("command-declaration").Validate
 			}
 			if err = validate(paused, before, after); err != nil {
 				return install.DeliveryProviderReview{}, err

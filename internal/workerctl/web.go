@@ -25,13 +25,16 @@ func (c CLI) runWeb(ctx context.Context, args []string, options Options) error {
 	listen := f.String("listen", "127.0.0.1:8787", "Loopback listen address")
 	refresh := f.Duration("refresh", 15*time.Second, "Observation refresh interval (5s..1m)")
 	f.Usage = func() {
-		fmt.Fprint(c.Err, "Usage: deploy workers web SERVER [--servers PATH] [--listen 127.0.0.1:8787] [--refresh 15s]\nRun on the Pi as its non-root worker user; open through an SSH tunnel.\n\n")
+		fmt.Fprint(c.Err, "Usage: deploy workers web [SERVER] [--servers PATH] [--listen 127.0.0.1:8787] [--refresh 15s]\nRun on the Pi as its non-root worker user; open through an SSH tunnel.\n\n")
 		f.PrintDefaults()
 	}
 	f.StringVar(&options.Inventory, "servers", options.Inventory, "Server inventory on this worker host")
 	// Match the short worker command's SERVER-first form.
 	server := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		if args[0] == "" {
+			return fmt.Errorf("invalid worker host name")
+		}
 		server, args = args[0], args[1:]
 	}
 	if err := f.Parse(args); err != nil {
@@ -40,13 +43,13 @@ func (c CLI) runWeb(ctx context.Context, args []string, options Options) error {
 		}
 		return err
 	}
-	if server == "" && f.NArg() == 1 {
+	if server == "" && f.NArg() == 1 && f.Arg(0) != "" {
 		server = f.Arg(0)
 	} else if f.NArg() != 0 {
-		return fmt.Errorf("usage: deploy workers web SERVER [--listen 127.0.0.1:8787] [--refresh 15s]")
+		return fmt.Errorf("usage: deploy workers web [SERVER] [--listen 127.0.0.1:8787] [--refresh 15s]")
 	}
-	if !config.ValidInventoryName(server) || options.JSON || options.DryRun {
-		return fmt.Errorf("workers web requires a server alias and runs locally on its worker host; use workers status --json or --dry-run for terminal inspection")
+	if options.JSON || options.DryRun {
+		return fmt.Errorf("workers web runs locally on its worker host. Use workers status --json or --dry-run for terminal inspection")
 	}
 	if options.Inventory == "" {
 		options.Inventory = "server.yaml"
@@ -55,7 +58,8 @@ func (c CLI) runWeb(ctx context.Context, args []string, options Options) error {
 	if err != nil {
 		return err
 	}
-	if _, _, err = webDeclaration(options.Inventory, server, facts); err != nil {
+	server, _, err = webDeclaration(options.Inventory, server, facts)
+	if err != nil {
 		return err
 	}
 	collect := func(ctx context.Context) (workerweb.Snapshot, error) {
@@ -74,19 +78,23 @@ func localWebFacts() (TargetFacts, error) {
 	}
 	return TargetFacts{OS: "linux", Arch: runtime.GOARCH, UID: os.Getuid(), User: u.Username, Home: u.HomeDir, ConfigHome: os.Getenv("XDG_CONFIG_HOME"), StateHome: os.Getenv("XDG_STATE_HOME"), DataHome: os.Getenv("XDG_DATA_HOME")}, nil
 }
-func webDeclaration(file, name string, facts TargetFacts) (config.ServerInventory, config.DesiredWorkers, error) {
+func webDeclaration(file, name string, facts TargetFacts) (string, config.DesiredWorkers, error) {
 	inv, err := config.ReadInventory(file)
 	if err != nil {
-		return inv, config.DesiredWorkers{}, err
+		return "", config.DesiredWorkers{}, err
 	}
-	s, ok := inv.Servers[name]
-	if inv.Version != 3 || !ok || s.Desired == nil || len(workerKinds(*s.Desired)) == 0 {
-		return inv, config.DesiredWorkers{}, fmt.Errorf("declare workers on the selected version-3 server")
+	if inv.Version != 3 {
+		return "", config.DesiredWorkers{}, fmt.Errorf("workers web requires a version-3 inventory")
 	}
+	name, err = workerServer(inv, name)
+	if err != nil {
+		return "", config.DesiredWorkers{}, err
+	}
+	s := inv.Servers[name]
 	if s.User != facts.User {
-		return inv, config.DesiredWorkers{}, fmt.Errorf("run workers web on the worker host as inventory user %s", s.User)
+		return "", config.DesiredWorkers{}, fmt.Errorf("run workers web on the worker host as inventory user %s", s.User)
 	}
-	return inv, *s.Desired, nil
+	return name, *s.Desired, nil
 }
 
 func collectLocalOverview(ctx context.Context, file, name string, facts TargetFacts) (workerweb.Snapshot, error) {
@@ -144,12 +152,18 @@ func collectLocalOverview(ctx context.Context, file, name string, facts TargetFa
 }
 
 func webService(ctx context.Context, unit string) string {
+	state, _ := serviceStatus(ctx, unit)
+	return state
+}
+
+func serviceStatus(ctx context.Context, unit string) (string, *time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "systemctl", "--user", "show", "--no-pager", "--property=LoadState,ActiveState", unit)
+	cmd := exec.CommandContext(ctx, "systemctl", "--user", "show", "--no-pager", "--property=LoadState,ActiveState,NextElapseUSecRealtime", unit)
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
 	raw, err := process.LimitedOutput(cmd, 3*time.Second, 4096)
 	if err != nil {
-		return "unknown"
+		return "unknown", nil
 	}
 	values := map[string]string{}
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -159,13 +173,18 @@ func webService(ctx context.Context, unit string) string {
 		}
 	}
 	if values["LoadState"] != "loaded" {
-		return "not_loaded"
+		return "not_loaded", nil
 	}
 	switch values["ActiveState"] {
 	case "active", "inactive", "failed", "activating", "deactivating":
-		return values["ActiveState"]
+		if values["ActiveState"] == "active" {
+			if t, err := time.Parse("Mon 2006-01-02 15:04:05 MST", values["NextElapseUSecRealtime"]); err == nil && t.Location() == time.UTC && t.After(time.Now()) {
+				return "active", &t
+			}
+		}
+		return values["ActiveState"], nil
 	}
-	return "unknown"
+	return "unknown", nil
 }
 
 func overviewRank(condition string) int {

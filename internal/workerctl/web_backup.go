@@ -2,7 +2,7 @@ package workerctl
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,7 +12,8 @@ import (
 )
 
 func overviewBackup(ctx context.Context, name string, d config.DesiredWorkers, f TargetFacts, w workerweb.Worker) (workerweb.Worker, []workerweb.Backup, []string) {
-	w.Service = webService(ctx, "deploy-backup.timer")
+	state, next := serviceStatus(ctx, "deploy-backup.timer")
+	w.Service = state
 	o, err := backup.InspectOverview(ctx, f.Home)
 	if err != nil {
 		w.Detail = "Retained backup evidence is unavailable or busy. Check terminal status."
@@ -47,15 +48,18 @@ func overviewBackup(ctx context.Context, name string, d config.DesiredWorkers, f
 				w.Condition = b.Condition
 			}
 		}
-		if o.Overview.Run != nil {
-			r := o.Overview.Run
-			if r.Complete {
-				w.Detail += " Last run: " + strconv.Itoa(r.Captured) + " captured, " + strconv.Itoa(len(r.Failures)) + " failed."
-				if len(r.Failures) > 0 {
-					w.Condition = "warning"
-				}
-			} else {
-				w.Detail += " A backup run is unfinished; inspect its actual outcome."
+		if next != nil {
+			w.Detail += " Next backup " + next.Format(time.RFC3339) + "."
+		}
+		if r := o.LatestAttempt; r != nil {
+			w.Detail += " " + attemptSummary(r) + "."
+			if r.State != "succeeded" && o.LastSuccessfulRun != nil {
+				w.Detail += " Last successful run " + o.LastSuccessfulRun.Format(time.RFC3339) + "."
+			}
+			switch r.State {
+			case "failed":
+				w.Condition = "warning"
+			case "unfinished", "unknown":
 				w.Condition = "unknown"
 			}
 		}
@@ -79,4 +83,21 @@ func overviewBackup(ctx context.Context, name string, d config.DesiredWorkers, f
 		w.Detail += " Inventory policy differs from the retained installation."
 	}
 	return w, items, notes
+}
+
+func attemptSummary(r *backup.RunObservation) string {
+	when := ""
+	if !r.At.IsZero() {
+		when = " " + r.At.Local().Format("2006-01-02 15:04 MST")
+	}
+	switch r.State {
+	case "succeeded":
+		return fmt.Sprintf("Last backup succeeded%s (%d captured)", when, r.Captured)
+	case "failed":
+		return fmt.Sprintf("Last attempt failed%s (%d captured, %d failed). %s", when, r.Captured, r.Failures, r.Reason)
+	case "unfinished":
+		return "Backup started" + when + ". Completion unconfirmed"
+	default:
+		return "Backup result unknown. " + r.Reason
+	}
 }

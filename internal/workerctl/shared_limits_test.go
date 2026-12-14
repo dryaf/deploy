@@ -133,12 +133,12 @@ func TestSharedLimitsRetainEnrollmentAcrossLostReplies(t *testing.T) {
 				f.r.Desired.Notification.Limits.MaxMessages = limit
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				got, handled, err := reconcileSharedLimits(ctx, f.r, f.paths, "/helper", l)
+				got, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if revision == 0 && boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", boundary, got, err)
 					}
-					got, handled, err = reconcileSharedLimits(ctx, f.r, f.paths, "/helper", l)
+					got, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || got.Code != "ok" || got.State != "verification" {
 					t.Fatal(got, handled, err)
@@ -162,7 +162,7 @@ func TestSharedLimitsRetainEnrollmentAcrossLostReplies(t *testing.T) {
 					t.Fatal("limit update did not complete")
 				}
 				tree := planTree(t, f.paths.Control)
-				if _, handled, err := reconcileSharedLimits(ctx, f.r, f.paths, "/helper", l); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+				if _, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 					t.Fatal("completed retry changed state", err)
 				}
 
@@ -310,13 +310,11 @@ func testSharedFreshnessRetainsEnrollmentAcrossLostReplies(t *testing.T, derived
 			l.delivery.scopeInspect = l.scopeInspect
 			var initial install.RuntimeInput
 			testutil.Must(t, safefs.DecodeJSON(raw, &initial, maxControlFrame))
-			reconcile := reconcileSharedFreshness
+			kind := "freshness"
 			silences := []int{initial.Worker.Producers[0].MaxSilenceSeconds, 180, 300, 120}
 			if derived {
 				silences = []int{180, 300, 120}
-				reconcile = func(ctx context.Context, r ControlRequest, p ResolvedPaths, h string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-					return reconcileSharedPolicy(ctx, r, p, h, l, "derived-freshness")
-				}
+				kind = "derived-freshness"
 			}
 			for revision, silence := range silences {
 				evidence := 172800
@@ -326,16 +324,16 @@ func testSharedFreshnessRetainsEnrollmentAcrossLostReplies(t *testing.T, derived
 				if derived {
 					f.r.Desired.Backup.Freshness = []string{"48h", "72h", "50h"}[revision]
 				} else {
-					f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000, MaxSilenceSeconds: silence, MaxEvidenceSeconds: evidence, PolicyHealth: true}}
+					f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000, MaxSilenceSeconds: silence, MaxEvidenceSeconds: evidence, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 				}
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				got, handled, err := reconcile(ctx, f.r, f.paths, "/helper", l)
+				got, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind)
 				if revision == 0 && boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", boundary, got, err)
 					}
-					got, handled, err = reconcile(ctx, f.r, f.paths, "/helper", l)
+					got, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind)
 				}
 				if err != nil || !handled || got.Code != "ok" || got.State != "verification" {
 					t.Fatal(got, handled, err)
@@ -359,7 +357,7 @@ func testSharedFreshnessRetainsEnrollmentAcrossLostReplies(t *testing.T, derived
 					t.Fatal("limit update did not complete")
 				}
 				tree := planTree(t, f.paths.Control)
-				if _, handled, err := reconcile(ctx, f.r, f.paths, "/helper", l); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+				if _, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 					t.Fatal("completed retry changed state", err)
 				}
 
@@ -503,12 +501,12 @@ func TestSharedRoutesRetainsEnrollmentAcrossLostReplies(t *testing.T) {
 				f.r.Desired.Notification.Routes = map[string]config.NotificationRoute{"alerts": {Primary: "telegram"}, name: {Primary: "telegram"}}
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				got, handled, err := reconcileSharedRoutes(ctx, f.r, f.paths, "/helper", l)
+				got, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if revision == 0 && boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", boundary, got, err)
 					}
-					got, handled, err = reconcileSharedRoutes(ctx, f.r, f.paths, "/helper", l)
+					got, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || got.Code != "ok" || got.State != "verification" {
 					t.Fatal(got, handled, err)
@@ -533,7 +531,7 @@ func TestSharedRoutesRetainsEnrollmentAcrossLostReplies(t *testing.T) {
 					t.Fatal("limit update did not complete")
 				}
 				tree := planTree(t, f.paths.Control)
-				if _, handled, err := reconcileSharedRoutes(ctx, f.r, f.paths, "/helper", l); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+				if _, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 					t.Fatal("completed retry changed state", err)
 				}
 
@@ -688,13 +686,11 @@ func testSharedProducerPolicyRetainsEnrollmentAcrossLostReplies(t *testing.T, re
 			l.delivery.scopeInspect = l.scopeInspect
 			var initial install.RuntimeInput
 			testutil.Must(t, safefs.DecodeJSON(raw, &initial, maxControlFrame))
-			reconcile := reconcileSharedProducerPolicy
+			kind := "producer"
 			silences := []int{initial.Worker.Producers[0].MaxSilenceSeconds, 180, 300, 120}
 			if reportRoute {
 				silences = []int{180, 300, 120}
-				reconcile = func(ctx context.Context, r ControlRequest, p ResolvedPaths, h string, l notificationRemappingLifecycle) (ControlResult, bool, error) {
-					return reconcileSharedPolicy(ctx, r, p, h, l, "report-route")
-				}
+				kind = "report-route"
 			}
 			for revision, silence := range silences {
 				evidence := 172800
@@ -704,21 +700,21 @@ func testSharedProducerPolicyRetainsEnrollmentAcrossLostReplies(t *testing.T, re
 				if reportRoute {
 					f.r.Desired.Backup.Notifications.Route = []string{"audit", "alerts", "audit"}[revision]
 				} else {
-					f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000 - revision*100, MaxSilenceSeconds: silence, MaxEvidenceSeconds: evidence, PolicyHealth: true, InteractiveContext: revision > 0}}
+					f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, MaxMessages: 1000 - revision*100, MaxSilenceSeconds: silence, MaxEvidenceSeconds: evidence, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 					if revision > 0 {
 						p := f.r.Desired.Notification.Producers["backup-worker"]
-						p.ContextKinds = []string{"source"}
+						p.ContextKinds = []string{"incident", "source"}
 						f.r.Desired.Notification.Producers["backup-worker"] = p
 					}
 				}
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				got, handled, err := reconcile(ctx, f.r, f.paths, "/helper", l)
+				got, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind)
 				if revision == 0 && boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", boundary, got, err)
 					}
-					got, handled, err = reconcile(ctx, f.r, f.paths, "/helper", l)
+					got, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind)
 				}
 				if err != nil || !handled || got.Code != "ok" || got.State != "verification" {
 					t.Fatal(got, handled, err)
@@ -742,7 +738,7 @@ func testSharedProducerPolicyRetainsEnrollmentAcrossLostReplies(t *testing.T, re
 					t.Fatal("limit update did not complete")
 				}
 				tree := planTree(t, f.paths.Control)
-				if _, handled, err := reconcile(ctx, f.r, f.paths, "/helper", l); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+				if _, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, kind); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 					t.Fatal("completed retry changed state", err)
 				}
 
@@ -920,7 +916,7 @@ func TestSharedProvidersRetainsEnrollmentAcrossLostReplies(t *testing.T) {
 				f.r.Desired.Notification.Providers = providers
 				f.r.DesiredHash, err = f.r.Desired.NotificationFingerprint()
 				testutil.Must(t, err)
-				got, handled, err := reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l)
+				got, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				if revision == 0 && boundary != "none" {
 					if !errors.Is(err, stop) || !handled {
 						t.Fatal("boundary missed", boundary, got, err)
@@ -933,11 +929,11 @@ func TestSharedProvidersRetainsEnrollmentAcrossLostReplies(t *testing.T) {
 					testutil.Must(t, e)
 					testutil.Must(t, os.WriteFile(selected, []byte("123:unreviewed-change"), 0600))
 					tree := planTree(t, f.paths.Control)
-					if _, _, e = reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l); e == nil || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+					if _, _, e = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...); e == nil || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 						t.Fatal("changed pending credential accepted or changed state", e)
 					}
 					testutil.Must(t, os.WriteFile(selected, saved, 0600))
-					got, handled, err = reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l)
+					got, handled, err = reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...)
 				}
 				if err != nil || !handled || got.Code != "ok" || got.State != "verification" {
 					t.Fatal(got, handled, err)
@@ -963,7 +959,7 @@ func TestSharedProvidersRetainsEnrollmentAcrossLostReplies(t *testing.T) {
 					t.Fatal("limit update did not complete")
 				}
 				tree := planTree(t, f.paths.Control)
-				if _, handled, err := reconcileSharedProviders(ctx, f.r, f.paths, "/helper", l); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
+				if _, handled, err := reconcileSharedPolicy(ctx, f.r, f.paths, "/helper", &l, sharedVerificationOrder...); err != nil || !handled || !reflect.DeepEqual(tree, planTree(t, f.paths.Control)) {
 					t.Fatal("completed retry changed state", err)
 				}
 

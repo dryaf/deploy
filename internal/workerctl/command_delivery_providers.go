@@ -9,14 +9,6 @@ import (
 func commandProviderPolicy(kind string) bool {
 	return kind == "command-provider" || kind == "command-destination"
 }
-func defaultCommandDeliveryProviders(helper string, destination bool) deliveryProviderLifecycle {
-	l := defaultCommandDeliveryLimits(helper)
-	l.kind, l.review, l.rotate, l.inspectRotate, l.scope = "command-provider", install.ReviewCommandDeliveryProviders, install.ChangePausedCommandDeliveryProviders, install.InspectPausedCommandDeliveryProviders, backup.ReconcileDeliveryProviderScope
-	if destination {
-		l.kind, l.review, l.rotate, l.inspectRotate, l.scope = "command-destination", install.ReviewCommandDeliveryDestination, install.ChangePausedCommandDeliveryDestination, install.InspectPausedCommandDeliveryDestination, backup.ReconcileDeliveryDestinationScope
-	}
-	return l
-}
 func compileCommandDeliveryProviders(r ControlRequest, p ResolvedPaths, d *safefs.Directory, j OperationJournal, input install.RuntimeInput, raw []byte, reservation backup.ProducerReservation) (CompiledNotification, *notificationInputPins, *notificationInputPins, error) {
 	compiled, b, a, err := compileSharedProviders(r, p, d, j, input, raw, reservation)
 	if err != nil {

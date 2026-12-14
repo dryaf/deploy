@@ -8,6 +8,50 @@ import (
 	"github.com/dryaf/deploy/internal/safefs"
 )
 
+// Caller holds the setup lease. This is not a general cancel operation: only
+// the exact predecessor can discard an endpoint inspection that has published
+// no files, revoked no grant and started no installation/recovery transaction.
+func abandonUnpublishedEndpointInspection(root, state *safefs.Directory, j *WorkerSetupJournal, request WorkerSetupRequest) error {
+	if !j.EndpointInspectionOnly || !j.Updating || j.Stage != "prepared" || j.RecoveryNeeded || j.PreviousRequestHash != workerSetupRequestHash(request) || j.PreviousDeclaration == nil || !reflect.DeepEqual(j.PreviousDeclaration, request.Declaration) ||
+		len(j.Files) != 0 || j.BeforeInstallation != "" || j.BeforeHelper != nil || j.CandidateHelper != "" || j.BeforeControl != nil || j.BeforeMinFreeBytes != nil || len(j.EnabledUnits) != 0 ||
+		j.Shared != nil || j.Producer != nil || j.SharedPolicyUpdate != nil || j.SharedPolicyExpansion != nil || j.NotificationScope != nil || j.SourceExpansion != nil || j.SourceRetirement != nil || j.TelegramRotation != nil {
+		return fmt.Errorf("endpoint update has durable effects; resume its exact pending declaration")
+	}
+	installed, err := loadInstalledWorker(root.File().Name())
+	if err != nil {
+		return err
+	}
+	if installed.WorkerID != j.WorkerID || installed.ArchiveID != j.ArchiveID || installed.Image != request.Image || installed.RelayImage != request.RelayImage || !reflect.DeepEqual(installed.Policy, request.Policy) || sourceEndpointsDiffer(installed, request) || len(installed.Sources) != len(request.Sources) {
+		return fmt.Errorf("endpoint predecessor no longer matches the installed worker")
+	}
+	previous := *j
+	previous.Declaration, previous.PreviousDeclaration = j.PreviousDeclaration, nil
+	previous.RequestHash, previous.PreviousRequestHash = j.PreviousRequestHash, ""
+	previous.Stage, previous.Updating, previous.EndpointInspectionOnly = "complete", false, false
+	paths, err := declarationPaths(root.File().Name(), previous.Declaration)
+	if err != nil {
+		return err
+	}
+	if _, _, err = inspectSetupSourcePins(root, previous, installed, paths); err != nil {
+		return err
+	}
+	for path, hash := range previous.OwnedFiles {
+		body, err := readBackupOwnedFile(root, path, 8<<20)
+		if err != nil || sharedSetupDigest(body) != hash {
+			return fmt.Errorf("endpoint predecessor file changed: %s", path)
+		}
+	}
+	// No newly created files may be hidden by discarding this intent.
+	if previous.StateInitializing || !previous.StateInitialized {
+		return fmt.Errorf("endpoint predecessor state is incomplete")
+	}
+	if err = state.WriteJSON("setup.json", previous, true); err != nil {
+		return err
+	}
+	*j = previous
+	return nil
+}
+
 func validateSourceEndpointMove(before WorkerInstallation, previous *SetupDeclaration, request WorkerSetupRequest) error {
 	d := request.Declaration
 	if d == nil || previous == nil || len(before.Sources) != len(request.Sources) || !reflect.DeepEqual(before.Policy, request.Policy) || before.Image != request.Image || before.RelayImage != request.RelayImage || previous.HelperSHA256 != d.HelperSHA256 || !safefs.DigestPattern.MatchString(d.HelperSHA256) || !reflect.DeepEqual(previous.Sources, d.Sources) {

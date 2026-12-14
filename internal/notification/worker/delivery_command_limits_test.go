@@ -54,18 +54,18 @@ func commandDeliveryLimitsFixture(t *testing.T, configure ...func(*Config)) (str
 func TestCommandDeliveryLimitsPreserveQueuedCommandsAcrossInterruptions(t *testing.T) {
 	for _, version := range []int{31, 32, 33, 34, 35} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			preflight, migrate := PreflightCommandDeliveryLimits, MigrateCommandDeliveryLimits
+			preflight, migrate := CommandDeliveryLimits.Preflight, CommandDeliveryLimits.Migrate
 			if version == 32 {
-				preflight, migrate = PreflightCommandDeliveryFreshness, MigrateCommandDeliveryFreshness
+				preflight, migrate = CommandDeliveryFreshness.Preflight, CommandDeliveryFreshness.Migrate
 			}
 			if version == 33 || version == 35 {
-				preflight, migrate = PreflightCommandDeliveryRoutes, MigrateCommandDeliveryRoutes
+				preflight, migrate = CommandDeliveryRoutes.Preflight, CommandDeliveryRoutes.Migrate
 			}
 			if version == 34 {
-				preflight, migrate = PreflightCommandDeliveryProducerPolicy, MigrateCommandDeliveryProducerPolicy
+				preflight, migrate = CommandDeliveryProducerPolicy.Preflight, CommandDeliveryProducerPolicy.Migrate
 			}
 			if version == 35 {
-				preflight, migrate = PreflightCommandDeliveryProviders, MigrateCommandDeliveryProviders
+				preflight, migrate = CommandDeliveryProviders.Preflight, CommandDeliveryProviders.Migrate
 			}
 			_ = preflight
 
@@ -147,18 +147,18 @@ func TestCommandDeliveryLimitsPreserveQueuedCommandsAcrossInterruptions(t *testi
 func TestCommandDeliveryLimitsRefuseLostOrChangedAuthority(t *testing.T) {
 	for _, version := range []int{31, 32, 33, 34, 35} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			preflight, migrate := PreflightCommandDeliveryLimits, MigrateCommandDeliveryLimits
+			preflight, migrate := CommandDeliveryLimits.Preflight, CommandDeliveryLimits.Migrate
 			if version == 32 {
-				preflight, migrate = PreflightCommandDeliveryFreshness, MigrateCommandDeliveryFreshness
+				preflight, migrate = CommandDeliveryFreshness.Preflight, CommandDeliveryFreshness.Migrate
 			}
 			if version == 33 || version == 35 {
-				preflight, migrate = PreflightCommandDeliveryRoutes, MigrateCommandDeliveryRoutes
+				preflight, migrate = CommandDeliveryRoutes.Preflight, CommandDeliveryRoutes.Migrate
 			}
 			if version == 34 {
-				preflight, migrate = PreflightCommandDeliveryProducerPolicy, MigrateCommandDeliveryProducerPolicy
+				preflight, migrate = CommandDeliveryProducerPolicy.Preflight, CommandDeliveryProducerPolicy.Migrate
 			}
 			if version == 35 {
-				preflight, migrate = PreflightCommandDeliveryProviders, MigrateCommandDeliveryProviders
+				preflight, migrate = CommandDeliveryProviders.Preflight, CommandDeliveryProviders.Migrate
 			}
 			_ = preflight
 
@@ -222,18 +222,18 @@ func TestCommandDeliveryLimitsRefuseLostOrChangedAuthority(t *testing.T) {
 func TestCommandDeliveryLimitsRetainSavedResultAndPendingReply(t *testing.T) {
 	for _, version := range []int{31, 32, 33, 34, 35} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			preflight, migrate := PreflightCommandDeliveryLimits, MigrateCommandDeliveryLimits
+			preflight, migrate := CommandDeliveryLimits.Preflight, CommandDeliveryLimits.Migrate
 			if version == 32 {
-				preflight, migrate = PreflightCommandDeliveryFreshness, MigrateCommandDeliveryFreshness
+				preflight, migrate = CommandDeliveryFreshness.Preflight, CommandDeliveryFreshness.Migrate
 			}
 			if version == 33 || version == 35 {
-				preflight, migrate = PreflightCommandDeliveryRoutes, MigrateCommandDeliveryRoutes
+				preflight, migrate = CommandDeliveryRoutes.Preflight, CommandDeliveryRoutes.Migrate
 			}
 			if version == 34 {
-				preflight, migrate = PreflightCommandDeliveryProducerPolicy, MigrateCommandDeliveryProducerPolicy
+				preflight, migrate = CommandDeliveryProducerPolicy.Preflight, CommandDeliveryProducerPolicy.Migrate
 			}
 			if version == 35 {
-				preflight, migrate = PreflightCommandDeliveryProviders, MigrateCommandDeliveryProviders
+				preflight, migrate = CommandDeliveryProviders.Preflight, CommandDeliveryProviders.Migrate
 			}
 			_ = preflight
 

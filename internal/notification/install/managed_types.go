@@ -504,5 +504,5 @@ func renderManagedUnit(m ManagedManifest) (string, error) {
 	if m.SignalVerification != nil && m.SignalVerification.ServiceRoot != "" {
 		body = strings.Replace(body, "[Unit]\n", "[Unit]\nRequires="+signalServiceUnit+"\nAfter="+signalServiceUnit+"\n", 1)
 	}
-	return body, nil
+	return retainedUnitTemplate(body, m.UnitHash), nil
 }

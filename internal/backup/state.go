@@ -204,6 +204,12 @@ func (s *backupState) get(key string, dest any) error {
 }
 
 func (s *backupState) put(key string, value any) error {
+	return putStateMeta(s.db, key, value)
+}
+
+func putStateMeta(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, key string, value any) error {
 	data, err := json.Marshal(value)
 	if len(data) > safefs.MaxRecordBytes {
 		return fmt.Errorf("worker state record exceeds its supported bound")
@@ -211,7 +217,7 @@ func (s *backupState) put(key string, value any) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, string(data))
+	_, err = db.Exec("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, string(data))
 	return err
 }
 

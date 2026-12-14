@@ -51,7 +51,7 @@ func testDeliveryDeclarationCLI(t *testing.T, root string, policy func(bool, str
 	route := input.Worker.Routes["alerts"]
 	limits := fmt.Sprintf("      limits: {max_messages: %d}\n", c.Worker.MaxMessages)
 	audit := fmt.Sprintf("      limits: {max_messages: %d, receipt_audit_days: %d}\n", c.Worker.MaxMessages, c.Worker.ReceiptAuditDays)
-	producers := fmt.Sprintf("      producers:\n        backup-worker: {required: %t, routes: [alerts], max_messages: %d, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: %t, interactive_context: %t}\n", producer.Required, producer.MaxMessages, producer.MaxSilenceSeconds, producer.MaxEvidenceSeconds, producer.PolicyHealth, producer.InteractiveContext)
+	producers := fmt.Sprintf("      producers:\n        backup-worker: {required: %t, routes: [alerts], max_messages: %d, max_silence_seconds: %d, max_evidence_seconds: %d, policy_health: %t, interactive_context: %t, context_kinds: [incident]}\n", producer.Required, producer.MaxMessages, producer.MaxSilenceSeconds, producer.MaxEvidenceSeconds, producer.PolicyHealth, producer.InteractiveContext)
 	routes := fmt.Sprintf("      routes: {alerts: {primary: %s, fallback: '%s'}}\n", route.Primary, route.Fallback)
 	render := func(fields string) string {
 		return strings.Replace(base, "    notification_worker:\n", "    notification_worker:\n"+fields, 1)

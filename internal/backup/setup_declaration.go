@@ -17,6 +17,10 @@ import (
 // A lost journal or lock cannot be interpreted as permission to reserve a new
 // identity. Interrupted pre-reservation directories remain for explicit review.
 func checkDeclarativeSetupReservation(root *safefs.Directory, desired ...*SetupDeclaration) error {
+	return checkDeclarativeReservation(root, false, desired...)
+}
+
+func checkDeclarativeReservation(root *safefs.Directory, recoverState bool, desired ...*SetupDeclaration) error {
 	exists := func(path string) (bool, error) {
 		f, err := openBackupOwnedFile(root, path, os.O_RDONLY, 0)
 		if errors.Is(err, os.ErrNotExist) {
@@ -44,14 +48,43 @@ func checkDeclarativeSetupReservation(root *safefs.Directory, desired ...*SetupD
 			return fmt.Errorf("source retirement requires an existing declared installation")
 		}
 		paths := []string{".local/state/deploy/backup-worker/state", ".config/deploy/backup-worker/runtime.json", ".config/deploy/backup-worker/ssh", ".local/lib/deploy/backup-worker/deploy"}
+		recoveryPath := filepath.Join(root.File().Name(), paths[0])
 		if len(desired) == 1 && desired[0] != nil && desired[0].Paths != nil {
 			p, err := declarationPaths(root.File().Name(), desired[0])
 			if err != nil {
 				return err
 			}
 			paths = append(paths, p.State, p.Runtime, p.Keys(), p.Helper())
+			recoveryPath = p.State
+		}
+		if recoverState {
+			state, err := openBackupState(recoveryPath, false)
+			if err != nil {
+				return err
+			}
+			var mode string
+			var report recoveryManifest
+			var control ArchiveControl
+			err = state.get("mode", &mode)
+			if err == nil {
+				report, err = state.recoveryManifest()
+			}
+			if err == nil {
+				err = state.get("recovered_control", &control)
+			}
+			state.Close()
+			if err != nil || mode != "recovery" || !report.Complete || report.Incoming != 0 || report.ArchiveID != control.ArchiveID || !safefs.ValidID(control.ArchiveID, "a") || !safefs.ValidID(control.WriterID, "w") || control.Epoch == 0 {
+				return fmt.Errorf("takeover requires a complete explicitly reconstructed recovery catalog and control checkpoint")
+			}
 		}
 		for _, path := range paths {
+			absolute := path
+			if !filepath.IsAbs(absolute) {
+				absolute = filepath.Join(root.File().Name(), absolute)
+			}
+			if recoverState && absolute == recoveryPath {
+				continue
+			}
 			present, err := exists(path)
 			if err != nil {
 				return err

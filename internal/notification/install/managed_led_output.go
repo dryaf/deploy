@@ -55,20 +55,11 @@ func (i managedInstaller) probeLEDOutput(ctx context.Context, d *safefs.Director
 	if m.LEDOutput == nil {
 		return nil
 	}
-	probe := i.ledOutputProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			capability := "__managed-led-output-probe"
-			if m.Mode == "delivery" {
-				capability = "__managed-delivery-led-output-probe"
-			}
-			return probeManagedCapability(ctx, d, name, hash, capability)
-		}
+	capability := "__managed-led-output-probe"
+	if m.Mode == "delivery" {
+		capability = "__managed-delivery-led-output-probe"
 	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe(capability, i.ledOutputProbe).checkPair(ctx, d, m)
 }
 
 // SetLEDOutput changes only an existing gateway's output permission.

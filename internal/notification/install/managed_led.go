@@ -53,14 +53,7 @@ func validateManagedLEDChange(before, after Runtime) error {
 }
 
 func (i managedInstaller) probeLEDMapping(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.ledProbe
-	if probe == nil {
-		probe = probeManagedLEDMapping
-	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe("__managed-led-migration-probe", i.ledProbe).checkPair(ctx, d, m)
 }
 
 func managedLEDPair(d *safefs.Directory, j managedJournal, after Runtime) (Runtime, error) {

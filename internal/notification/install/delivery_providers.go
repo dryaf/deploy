@@ -28,12 +28,6 @@ type DeliveryProviderReview struct {
 	Credentials []string        `json:"credentials"`
 }
 
-// ReviewDeliveryProviderRotation checks the candidate and both retained helper
-// capabilities before a coordinator pauses delivery or fences report services.
-// The returned paths only describe exclusions; they contain no secret values.
-func ReviewDeliveryProviderRotation(ctx context.Context, root, expected string, runtime []byte) (DeliveryProviderReview, error) {
-	return newManagedInstaller().reviewDeliveryProviderRotation(ctx, root, expected, runtime)
-}
 func (i managedInstaller) reviewDeliveryProviderRotation(ctx context.Context, root, expected string, raw []byte) (DeliveryProviderReview, error) {
 	return i.reviewPausedRuntimeChange(ctx, root, expected, raw, "")
 }
@@ -86,7 +80,7 @@ func (i managedInstaller) reviewPausedRuntimeChange(ctx context.Context, root, e
 		return out, err
 	}
 	if kind == "command-declaration" {
-		if err = i.probeCommandDeliveryProducerPolicy(ctx, d, m); err != nil {
+		if err = i.probePausedRuntimeChange(ctx, d, m, kind); err != nil {
 			return out, err
 		}
 	} else if kind != "declaration" {
@@ -201,7 +195,7 @@ func validateDeliveryProviderJournal(j managedJournal) error {
 		return fmt.Errorf("paused runtime transition changed its policy kind")
 	}
 	want := *b
-	if commandProviderKind(p.Kind) || p.Kind == "command-routes" || p.Kind == "command-producer" || p.Kind == "command-freshness" || p.Kind == "command-limits" || p.Kind == "limits" || p.Kind == "producer" || p.Kind == "routes" || p.Kind == "destination" || p.Kind == "provider-enrollment" {
+	if pausedChanges[p.Kind].policy != 0 {
 		if !safefs.DigestPattern.MatchString(a.DeliveryOwnerConfigHash) || (b.DeliveryOwnerConfigHash != "" && b.DeliveryOwnerConfigHash != a.DeliveryOwnerConfigHash) {
 			return fmt.Errorf("limits transition changed original owner configuration")
 		}
@@ -211,7 +205,7 @@ func validateDeliveryProviderJournal(j managedJournal) error {
 		}
 		want.DeliveryOwnerConfigHash = a.DeliveryOwnerConfigHash
 	}
-	if commandProviderKind(p.Kind) || p.Kind == "" || p.Kind == "destination" || p.Kind == "provider-enrollment" {
+	if changesDeliveryCredentials(p.Kind) {
 		if a.ReportCredentialHistory == nil || a.ReportCredentialHistory.Operation != v.ID || a.ReportCredentialHistory.Hash != protocol.Hash(p) {
 			return fmt.Errorf("provider transition lost credential history anchor")
 		}
@@ -261,22 +255,7 @@ func deliveryProviderPause(d *safefs.Directory, j managedJournal, c Runtime) (ma
 }
 
 func (i managedInstaller) probeDeliveryProviders(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
-	probe := i.deliveryProvidersProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-delivery-providers-probe")
-		}
-	}
-	for _, b := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, b.name, b.hash); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func RotatePausedDeliveryProvider(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
-	return newManagedInstaller().rotatePausedDeliveryProvider(ctx, spec, expected)
+	return capabilityProbe("__managed-delivery-providers-probe", i.deliveryProvidersProbe).checkPair(ctx, d, m)
 }
 
 func (i managedInstaller) rotatePausedDeliveryProvider(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
@@ -405,10 +384,10 @@ func (i managedInstaller) changePausedRuntime(ctx context.Context, spec ManagedS
 	a.Paths.Executable = filepath.Join(a.Root, "releases", id, "deploy")
 	a.Paths.Config = filepath.Join(a.Root, "releases", id, "runtime.json")
 	transition := &deliveryProviderTransition{Version: 1, Kind: kind, PauseOperation: j.Intent.ID, PauseHash: protocol.Hash(j.Intent), RuntimeHash: a.RuntimeHash, ConfigHash: a.ConfigHash}
-	if kind != "" {
+	if pausedChanges[kind].policy != 0 {
 		a.DeliveryOwnerConfigHash = deliveryOwner(b, beforeRuntime).ConfigHash
 	}
-	if commandProviderKind(kind) || kind == "" || kind == "destination" || kind == "provider-enrollment" {
+	if changesDeliveryCredentials(kind) {
 		a.ReportCredentialHistory = &ManagedReportCredentialHistory{Operation: id, Hash: protocol.Hash(transition)}
 	}
 	body, err := renderManagedUnit(a)
@@ -444,11 +423,6 @@ func (i managedInstaller) changePausedRuntime(ctx context.Context, spec ManagedS
 	return i.resumeLocked(ctx, d, next, lock)
 }
 
-// InspectPausedDeliveryProvider verifies an exact pending/completed rotation.
-// It never starts a different pause or chooses replacement credentials.
-func InspectPausedDeliveryProvider(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, bool, error) {
-	return newManagedInstaller().inspectPausedDeliveryProvider(ctx, spec, expected)
-}
 func (i managedInstaller) inspectPausedDeliveryProvider(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, bool, error) {
 	return i.inspectPausedRuntimeChange(ctx, spec, expected, "")
 }

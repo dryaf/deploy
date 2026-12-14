@@ -14,6 +14,12 @@ import (
 // Called with the archive writer lease. A dead process cannot retain a bundle
 // lease, while a live reader/exporter prevents cleanup regardless of its age.
 func (a *backupArchive) reconcileWork(state *backupState) error {
+	return a.reconcileWorkWith(state, func(file *os.File) (protocol.SnapshotValidation, error) {
+		return isolatedSnapshotValidation(file, false, 5*time.Minute)
+	})
+}
+
+func (a *backupArchive) reconcileWorkWith(state *backupState, validate func(*os.File) (protocol.SnapshotValidation, error)) error {
 	if err := a.syncVerificationStatuses(state); err != nil {
 		return err
 	}
@@ -46,7 +52,29 @@ func (a *backupArchive) reconcileWork(state *backupState) error {
 		}
 		parent.Close()
 	}
-	return a.reconcilePublished(state)
+	return a.reconcilePublished(state, validate)
+}
+
+// Deletion authority must be verifiable without committing control or
+// unlinking anything during reconstruction.
+func (a *backupArchive) checkTrashIntent(id string, control ArchiveControl) (archiveDeletion, error) {
+	var intent archiveDeletion
+	if err := a.dir.ReadJSON("control/deletions/"+id+".json", &intent); err != nil {
+		return intent, err
+	}
+	if intent.Schema != 1 || intent.ArchiveID != a.identity.ID || intent.Receipt.BackupID != id || intent.ControlRevision < intent.Receipt.PublicationSequence || validateReceipt(intent.Receipt, a.identity.ID) != nil {
+		return intent, fmt.Errorf("invalid trash deletion evidence")
+	}
+	if control.Pins[id] != "" || control.Revision < intent.ControlRevision {
+		return intent, fmt.Errorf("trash conflicts with current protection evidence")
+	}
+	if file, e := a.dir.Open(receiptPath(intent.Receipt)+"/receipt.json", unix.O_RDONLY, 0); e == nil {
+		file.Close()
+		return intent, fmt.Errorf("trash ID also appears in published archive")
+	} else if !os.IsNotExist(e) {
+		return intent, e
+	}
+	return intent, nil
 }
 
 func (a *backupArchive) reconcileWorkEntry(state *backupState, parent *safefs.Directory, kind, id string) error {
@@ -76,25 +104,12 @@ func (a *backupArchive) reconcileWorkEntry(state *backupState, parent *safefs.Di
 			return fmt.Errorf("invalid incoming attempt evidence")
 		}
 	} else {
-		var intent archiveDeletion
-		if err = a.dir.ReadJSON("control/deletions/"+id+".json", &intent); err != nil {
-			return err
-		}
-		if intent.Schema != 1 || intent.ArchiveID != a.identity.ID || intent.Receipt.BackupID != id || validateReceipt(intent.Receipt, a.identity.ID) != nil {
-			return fmt.Errorf("invalid trash deletion evidence")
-		}
 		var control ArchiveControl
 		if err = state.get("control", &control); err != nil {
 			return err
 		}
-		if control.Pins[id] != "" || control.Revision < intent.ControlRevision {
-			return fmt.Errorf("trash conflicts with current protection evidence")
-		}
-		if file, e := a.dir.Open(receiptPath(intent.Receipt)+"/receipt.json", unix.O_RDONLY, 0); e == nil {
-			file.Close()
-			return fmt.Errorf("trash ID also appears in published archive")
-		} else if !os.IsNotExist(e) {
-			return e
+		if _, err := a.checkTrashIntent(id, control); err != nil {
+			return err
 		}
 	}
 	dir, err := parent.Sub(id)

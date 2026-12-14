@@ -25,12 +25,12 @@ func TestCommandRoutesRefusePendingDeliveryBeforeIntent(t *testing.T) {
 	after := before
 	after.Routes = maps.Clone(before.Routes)
 	after.Routes["audit"] = before.Routes[before.Producers[0].Routes[0]]
-	if err = PreflightCommandDeliveryRoutes(ctx, path, id, before, after, head); err == nil {
+	if err = CommandDeliveryRoutes.Preflight(ctx, path, id, before, after, head); err == nil {
 		t.Fatal("pending message review accepted")
 	}
 	op, err := safefs.NewID("n")
 	must(t, err)
-	if _, err = MigrateCommandDeliveryRoutes(ctx, path, id, before, after, op, head); err == nil {
+	if _, err = CommandDeliveryRoutes.Migrate(ctx, path, id, before, after, op, head); err == nil {
 		t.Fatal("pending message migrated")
 	}
 	if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {

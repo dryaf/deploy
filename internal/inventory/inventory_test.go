@@ -153,8 +153,14 @@ case "$*" in
  *) exit 99;;
 esac
 `
-	podman := `#!/bin/sh
-case "$1 $2" in 'ps --all') exit 0;; *) exit 99;; esac
+	podman := `#!/usr/bin/env python3
+import mmap, sys
+if sys.argv[1:3] != ['ps', '--all']:
+    sys.exit(99)
+# Like the Go runtime used by Podman, reserve virtual address space without
+# consuming that much physical memory. The parser's limit must not leak here.
+reservation = mmap.mmap(-1, 512 * 1024 * 1024)
+reservation.close()
 `
 	for name, body := range map[string]string{"systemctl": systemctl, "podman": podman} {
 		p := testutil.WriteFixture(t, bin, name, body)
@@ -173,7 +179,7 @@ case "$1 $2" in 'ps --all') exit 0;; *) exit 99;; esac
 	if err = json.Unmarshal(output, &raw); err != nil {
 		t.Fatal(err, string(output))
 	}
-	if len(raw.Files) != 2 || !raw.Files[1].Masked {
+	if !raw.Complete || len(raw.Files) != 2 || !raw.Files[1].Masked {
 		t.Fatal(raw)
 	}
 	files, err := os.ReadDir(root)

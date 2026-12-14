@@ -39,10 +39,10 @@ func (u *backupCutoverManager) inspect(ctx context.Context, name, source string,
 // A retained report-unit replacement may have reached disk just before a crash.
 // Only that caller may inspect its exact fragment while a reload is still due.
 func (u *backupCutoverManager) inspectReload(ctx context.Context, name, source string, stopped, enabled, pendingReload bool) error {
-	properties := "LoadState,ActiveState,FragmentPath,SourcePath,DropInPaths,Names,MainPID,ControlPID,NeedDaemonReload,UnitFileState"
+	properties := "LoadState,ActiveState,FragmentPath,SourcePath,DropInPaths,Names,NeedDaemonReload,UnitFileState"
 	service := strings.HasSuffix(name, ".service")
 	if service {
-		properties += ",KillMode,SendSIGKILL"
+		properties += ",MainPID,ControlPID,KillMode,SendSIGKILL"
 	}
 	run := u.run
 	if run == nil {
@@ -78,7 +78,7 @@ func (u *backupCutoverManager) inspectReload(ctx context.Context, name, source s
 	} else if values["FragmentPath"] != source {
 		return fmt.Errorf("foreign service fragment %s", name)
 	}
-	if stopped && (values["ActiveState"] != "inactive" && values["ActiveState"] != "failed" || values["MainPID"] != "0" || values["ControlPID"] != "0") {
+	if stopped && (values["ActiveState"] != "inactive" && values["ActiveState"] != "failed" || service && (values["MainPID"] != "0" || values["ControlPID"] != "0")) {
 		return fmt.Errorf("legacy sender %s is not drained", name)
 	}
 	if enabled && (values["ActiveState"] != "active" || values["UnitFileState"] != "enabled") {

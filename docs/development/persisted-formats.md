@@ -16,7 +16,8 @@ that establishes the first supported compatibility baseline.
 | --- | --- | --- | --- |
 | Server inventory | YAML version 3 plus older inventory parsing; versioned defaults | `internal/config`; effective declaration | Retain parser/default behavior during consolidation |
 | Coordinator | Journal version 1; typed pilot envelope version 2 with independent operation kind | `internal/workerctl/journal.go`; pinned inputs, child IDs and predecessor hashes | Read v1 without rewriting; write v2 for the two pilot families |
-| Shared policy intents | Shared-limits variant numbers and delivery-provider version 1 with `kind` | `internal/workerctl/shared_limits.go`, `delivery_providers.go` | Legacy execution adapters; not separate released schemas |
+| Shared policy intents | Shared-limits variant numbers and delivery-provider version 1 with `kind` | `internal/workerctl/shared_policy.go`, `shared_limits.go`, `delivery_policy.go`, `delivery_providers.go` | Legacy execution adapters for existing formats |
+| Enrolled worker receipts | Base versions 1–5, 11–13, 21, 23–25 and 31–35. LED output evidence adds 5. | `internal/notification/worker/enrolled_limits.go`, `delivery_policy.go` | Preserve owner and command history pins. Versions 22 and 27 remain invalid. |
 | Backup notification scope | Variant values 1–25 in `Version`, receipt version 1 | `internal/backup/notification_scope.go`; allowed change and archive/report lineage | Development operation variants; no claim of 25 shipped formats |
 | Backup activity | Standalone v1, shared v2 with restoration time and shared pins | `internal/backup/activity_api.go`; setup plus SQL fence | Retain explicit standalone/shared validation |
 | Managed installation | Manifest/intent version 1; separate storage schema and optional authority references | `internal/notification/install/managed_types.go` | Preserve hash representation, validate domain references |

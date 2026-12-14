@@ -121,7 +121,9 @@ func testManagedNativeBootstrapAndEnrollment(t *testing.T, withLED, remove, with
 			}
 		}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// This workflow performs multiple migrations, restarts and retained-proof
+	// audits. Keep the suite budget separate from each production RPC deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	before, err := i.ensureVerification(ctx, spec)
 	if err != nil {

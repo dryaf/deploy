@@ -1,0 +1,516 @@
+{
+  "prepare": [
+    "@real SSH and rootless server prerequisites"
+  ],
+  "application": [
+    "@public release CLI deploys the todo app; SQLite data survives restart"
+  ],
+  "administrator_ssh": [
+    "ENV-04/non-default-port-unrelated-agent",
+    "ENV-04/no-administrator-agent-fallback",
+    "ENV-06/administrator-ssh-paths-with-spaces"
+  ],
+  "provider_diagnostic": [
+    "@real notification transport reaches local TLS provider; repeated diagnostic does not resend"
+  ],
+  "fresh_rootless_prerequisites": [
+    "ENV-02/fresh-linger-disabled",
+    "ENV-02/fresh-manager-stopped",
+    "ENV-02/fresh-missing-subuid",
+    "ENV-02/fresh-missing-subgid",
+    "ENV-02/fresh-userns-disabled",
+    "ENV-02/fresh-delegation-disabled"
+  ],
+  "workers": [
+    "@worker captures an enrolled SQLite database over restricted SSH",
+    "@monitor collects real host, HTTP and service observations and activates"
+  ],
+  "enrollment_and_activation": [
+    "@idempotent apply preserves identities; unqualified scheduling and restricted-key escape are refused"
+  ],
+  "mixed_archive_generations": [
+    "REC-09/older-control",
+    "REC-09/other-payload",
+    "REC-09/other-receipt",
+    "REC-09/older-reconstructed-catalog"
+  ],
+  "host_prerequisite_refusals": [
+    "ENV-02/missing-user-linger",
+    "ENV-02/unavailable-user-manager",
+    "ENV-02/unavailable-sandbox-executable"
+  ],
+  "retained_state_schema": [
+    "PKG-07/retained-backup-schema-0",
+    "PKG-07/retained-backup-schema-999"
+  ],
+  "declaration_boundaries": [
+    "OPS-02/backup-source-count",
+    "OPS-02/monitor-probe-count",
+    "OPS-02/monitor-concurrency",
+    "OPS-02/monitor-history-count",
+    "OPS-02/monitor-history-bytes",
+    "OPS-02/monitor-debounce",
+    "SEC-06/service-shell-metacharacters",
+    "SEC-06/container-shell-substitution",
+    "SEC-06/probe-path-traversal",
+    "SEC-07/private-http-userinfo"
+  ],
+  "source_network_partitions": [
+    "TRN-10/worker-to-source",
+    "TRN-10/source-to-worker",
+    "TRN-08/worker-dns-unavailable"
+  ],
+  "artifact_refusals": [
+    "PKG-02/bad-checksum",
+    "PKG-02/missing-architecture",
+    "PKG-02/path-traversal",
+    "PKG-02/mutable-image",
+    "PKG-02/unknown-schema",
+    "PKG-02/changed-helper-bytes",
+    "PKG-02/non-elf-helper",
+    "PKG-02/wrong-elf-architecture",
+    "PKG-02/missing-helper",
+    "PKG-05/readonly-operator-helper-bundle"
+  ],
+  "missing_runtime_image": [
+    "ENV-05/ssh-platform-os-freebsd",
+    "ENV-05/ssh-platform-arch-386",
+    "ENV-05/ssh-platform-arch-riscv64",
+    "ENV-05/ssh-platform-uid-0",
+    "ENV-10/actual-bootstrap-memory",
+    "ENV-10/actual-bootstrap-tasks",
+    "ENV-10/actual-bootstrap-space",
+    "PKG-04/fresh-worker-missing-runtime-offline"
+  ],
+  "lifecycle_lost_acknowledgements": [
+    "ENR-07/lost-ack-rotate-key-prepare",
+    "ENR-07/lost-ack-rotate",
+    "OPS-07/lost-ack-rotate-key-finish"
+  ],
+  "source_protocol": [
+    "TRN-04/source-request-zero-length",
+    "TRN-04/source-request-oversized",
+    "TRN-04/source-request-truncated-length",
+    "TRN-04/source-request-truncated-body",
+    "TRN-04/source-request-malformed-json",
+    "TRN-04/source-request-duplicate-keys",
+    "TRN-04/source-request-unknown-field",
+    "TRN-04/source-request-wrong-version",
+    "TRN-04/source-request-unauthorized-operation",
+    "TRN-04/source-request-missing-attempt",
+    "TRN-04/source-request-invalid-attempt"
+  ],
+  "inventory_classification": [
+    "INV-01/owned-unmarked-malformed-absent",
+    "INV-02/repeat-inventory-read-only",
+    "INV-08/actual-inventory-malformed",
+    "INV-08/actual-inventory-hung",
+    "INV-06/public-stop-start-restart-scoping"
+  ],
+  "alias_retargeting": [
+    "INV-07/existing-alias-different-host"
+  ],
+  "ssh_host_key_change": [
+    "TRN-07/actual-sshd-host-identity-change"
+  ],
+  "release_updates": [
+    "@release update and unhealthy rollback preserve application rows and backup release identity"
+  ],
+  "registry_deployments": [
+    "DEP-14/image-absent-dry-run",
+    "DEP-05/first-image-release-unhealthy",
+    "DEP-02/private-registry-first-release",
+    "DEP-13/same-service-different-path-and-independent-service",
+    "DEP-19/prune-current-and-predecessor-images",
+    "DEP-12/missing-synchronized-env-input",
+    "DEP-08/registry-401",
+    "DEP-08/registry-500",
+    "DEP-08/registry-wrong-architecture",
+    "DEP-09/mutable-tag-rollback",
+    "DEP-06/inactive-image-predecessor",
+    "DEP-10/http-success-from-wrong-running-image",
+    "DEP-07/candidate-and-predecessor-process-fail",
+    "DEP-07/repair-and-public-recovery",
+    "DEP-17/irreversible-migration-manual-rewind-refusal",
+    "DEP-17/explicit-manual-snapshot-recovery",
+    "DEP-14/image-existing-dry-run"
+  ],
+  "sqlite_formats": [
+    "CAP-03/delete-blobs-indexes-foreign-keys",
+    "CAP-03/wal-blobs-indexes-foreign-keys",
+    "CAP-03/empty-valid-schema"
+  ],
+  "large_dataset_restore": [
+    "RST-09/32mib-independent-blob-oracle",
+    "OPS-04/inspection-under-ssh-backpressure-and-fsync",
+    "CAP-07/deploy-during-actual-ssh-backpressure"
+  ],
+  "snapshot_limits": [
+    "CAP-12/snapshot-byte-budget"
+  ],
+  "unsafe_source_files": [
+    "CAP-09/symlink",
+    "CAP-09/hardlink",
+    "CAP-09/directory",
+    "CAP-09/invalid-sqlite",
+    "CAP-11/missing"
+  ],
+  "source_discovery_race": [
+    "CAP-08/binding-removed-after-discovery"
+  ],
+  "interrupted_transfers": [
+    "TRN-02/header",
+    "TRN-02/first-byte",
+    "TRN-02/mid-payload",
+    "TRN-02/last-byte",
+    "TRN-02/missing-footer",
+    "TRN-05/wrong-checksum",
+    "TRN-04/trailing-bytes",
+    "TRN-05/foreign-source_id",
+    "TRN-05/foreign-service",
+    "TRN-05/foreign-generation",
+    "TRN-05/foreign-run_id",
+    "TRN-05/foreign-nonce",
+    "TRN-03/slow-trickle"
+  ],
+  "concurrent_sqlite": [
+    "CAP-14/measured-concurrent-sqlite-workload",
+    "@capture under concurrent SQLite WAL writes restores complete transactions without stopping the app"
+  ],
+  "capture_failures": [
+    "@unreachable source records a failed capture, preserves backups, and recovers on the next run",
+    "ARC-12/capture-versus-prune-through-bind-alias",
+    "CAP-16/actual-capture-container",
+    "@killed capture releases locks and the next run restores only committed data"
+  ],
+  "capture_resource_exhaustion": [
+    "OPS-03/capture-memorymax",
+    "OPS-03/capture-tasksmax"
+  ],
+  "monitor_boundaries": [
+    "@monitor enforces failure/recovery debounce, independent probes, stale evidence and resumed collection"
+  ],
+  "monitoring_probes": [
+    "MON-07/literal-file-and-sqlite-metadata",
+    "MON-09/success",
+    "MON-09/failure",
+    "MON-09/redirect",
+    "MON-09/slow",
+    "MON-09/disconnect",
+    "MON-09/head",
+    "MON-09/custom",
+    "MON-09/invalid-tls",
+    "MON-09/authenticated",
+    "MON-08/missing-service",
+    "MON-08/missing-container",
+    "MON-09/request-oracle",
+    "MON-10/changed-private-input",
+    "MON-10/explicit-credential-rotation"
+  ],
+  "monitoring_disk_thresholds": [
+    "MON-06/actual-disk_percent-hysteresis",
+    "MON-06/actual-inode_percent-hysteresis"
+  ],
+  "monitoring_history_limits": [
+    "MON-15/actual-count-budget-shrink",
+    "MON-15/history-free-space-budget",
+    "MON-15/real-time-history-expiry"
+  ],
+  "monitoring_blocked_inspection": [
+    "MON-17/actual-suspended-collector"
+  ],
+  "monitoring_history_repair": [
+    "MON-16/history-only-repair"
+  ],
+  "restore_and_failures": [
+    "@maintenance pause refuses capture; snapshot integrity and application restore checker pass negative controls",
+    "@HTTP and systemd probes independently detect application outage",
+    "@monitor observes debounced recovery; application data is unchanged",
+    "@source-independent archive retrieval boots a restored app with the exact todo data"
+  ],
+  "archive_boundaries": [
+    "@corrupt bundle refuses publication; unrelated exact snapshot remains readable; pull cannot overwrite a destination",
+    "@missing newest snapshot cannot fall back silently; detached archive reconstructs historical state"
+  ],
+  "readonly_archive": [
+    "RST-05/readonly-media-source-offline"
+  ],
+  "archive_write_faults": [
+    "ARC-05/incoming-data-blocks",
+    "ARC-06/incoming-inodes"
+  ],
+  "archive_listing": [
+    "ARC-14/one-item-pages",
+    "ARC-14/changed-filter",
+    "ARC-14/invalid-cursor",
+    "ARC-14/zero-limit",
+    "ARC-14/excess-limit",
+    "ARC-14/concurrent-publication-watermark"
+  ],
+  "archive_authority_faults": [
+    "ARC-13/missing-checkpoint",
+    "ARC-13/damaged-checkpoint",
+    "ARC-13/foreign-checkpoint",
+    "ARC-13/missing-identity",
+    "ARC-13/unknown-identity-schema",
+    "REC-10/incomplete-control-read-recovery"
+  ],
+  "restore_destination_refusals": [
+    "RST-02/existing-directory",
+    "RST-02/symlink-directory",
+    "RST-02/existing-file",
+    "SEC-06/restore-selection"
+  ],
+  "restore_wire_failures": [
+    "RST-04/archive-ssh-header-only",
+    "RST-04/archive-ssh-mid-payload",
+    "RST-04/archive-ssh-missing-footer",
+    "RST-04/archive-ssh-damaged-payload",
+    "RST-04/archive-ssh-trailing-bytes",
+    "RST-04/archive-ssh-foreign-nonce",
+    "RST-04/cli-sigkill-stall-after-header",
+    "RST-04/cli-sigkill-stall-mid-payload"
+  ],
+  "restore_checker_adversaries": [
+    "RST-06/actual-checker-no-op",
+    "RST-06/actual-checker-malformed",
+    "RST-06/actual-checker-wrong-input",
+    "RST-06/actual-checker-no-startup",
+    "RST-06/actual-checker-no-query",
+    "RST-06/actual-checker-wrong-schema",
+    "RST-06/actual-checker-unknown-field",
+    "RST-08/actual-checker-sandbox"
+  ],
+  "restore_checker_images": [
+    "RST-07/mutable-checker-declaration",
+    "RST-07/missing-pinned-checker-image"
+  ],
+  "retention_reader": [
+    "RET-06/pin-before-busy-prune-retry",
+    "RET-04/real-blocked-export"
+  ],
+  "retention_concurrency": [
+    "RET-06/concurrent-public-pin-prune-0",
+    "RET-06/concurrent-public-pin-prune-1",
+    "RET-06/concurrent-public-pin-prune-2"
+  ],
+  "retention_uncertainty": [
+    "ARC-11/foreign-incoming",
+    "ARC-11/foreign-trash",
+    "RET-07/uncertainty-blocks-deletion"
+  ],
+  "multiple_sources": [
+    "PKG-08/source-bootstrap-truncated-first",
+    "PKG-08/source-bootstrap-truncated-middle",
+    "PKG-08/source-bootstrap-truncated-last",
+    "ENR-03/source-enrollment-committed-without-ack",
+    "@source expansion preserves identities; same-named apps stay isolated and one failed source does not block the other"
+  ],
+  "capacity_and_retention": [
+    "@insufficient-capacity update preserves the prior installation and subsequent capture",
+    "RET-10/nonmutating-scoped-preview",
+    "@retention removes older unprotected snapshots while preserving newest captures and recovery/manual pins"
+  ],
+  "worker_restart": [
+    "RET-02/manual-pin-after-capture-and-manager-restart",
+    "@user-manager restart restores monitoring, preserves archive/identity and keeps unqualified schedules disabled"
+  ],
+  "independent_heartbeat": [
+    "MON-18/independent-tls-observer-worker-stop"
+  ],
+  "foreign_unit_refusals": [
+    "INV-05/backup-worker-foreign-unit",
+    "ENV-07/backup-worker-unit-symlink",
+    "ENV-07/backup-worker-unit-hardlink",
+    "INV-05/monitor-worker-foreign-unit",
+    "ENV-07/monitor-worker-unit-symlink",
+    "ENV-07/monitor-worker-unit-hardlink",
+    "INV-05/notification-worker-foreign-unit",
+    "ENV-07/notification-worker-unit-symlink",
+    "ENV-07/notification-worker-unit-hardlink"
+  ],
+  "restricted_monitor_access": [
+    "MON-11/foreign-path",
+    "MON-11/foreign-unit",
+    "MON-11/foreign-container",
+    "MON-11/foreign-command",
+    "MON-11/wrong-policy",
+    "MON-11/wrong-version",
+    "MON-11/monitor-command-grammar",
+    "SEC-03/backup-key-cannot-monitor",
+    "SEC-03/monitor-key-cannot-backup",
+    "SEC-02/monitor-no-pty",
+    "SEC-02/monitor-no-port-forward",
+    "SEC-02/monitor-no-direct-tcp-forward",
+    "SEC-02/monitor-no-sftp",
+    "SEC-02/backup-no-pty",
+    "SEC-02/backup-no-port-forward",
+    "SEC-02/backup-no-direct-tcp-forward",
+    "SEC-02/backup-no-sftp",
+    "SEC-02/monitor-no-agent-forwarding",
+    "SEC-02/monitor-no-x11-forwarding",
+    "SEC-02/backup-no-agent-forwarding",
+    "SEC-02/backup-no-x11-forwarding"
+  ],
+  "sandbox_contracts": [
+    "SEC-04/real-user-service-sandbox"
+  ],
+  "web_listener_refusals": [
+    "WEB-04/refuse-0.0.0.0:18763",
+    "WEB-04/refuse-[::]:18763",
+    "WEB-04/refuse-app:18763"
+  ],
+  "dashboard": [
+    "@read-only web overview projects real worker, server and capture observations",
+    "@dashboard serves assets and enforces read-only methods, exact Host/Origin and privacy headers"
+  ],
+  "scheduled_captures": [
+    "SCH-01/persistent-systemd-timer"
+  ],
+  "scheduled_capture_overlap": [
+    "SCH-09/persistent-timer-misses-during-capture"
+  ],
+  "automatic_pause_expiry": [
+    "SCH-06/automatic-pause-expiry",
+    "SCH-06/automatic-pause-expiry-worker-restart"
+  ],
+  "lifecycle": [
+    "@source-key rotation admits the replacement, rejects the retired key and preserves capture",
+    "SEC-12/monitor-worker-uninstall-foreign-unit",
+    "SEC-12/backup-worker-uninstall-foreign-unit",
+    "@uninstall revokes real source access, is retryable, stops scheduling and preserves readable backups"
+  ],
+  "replacement_worker": [
+    "@fenced replacement reconstructs the archive, advances writer epoch, captures both sources and preserves old restores",
+    "ENR-05/replacement-source-retirement-and-retry",
+    "INV-07/retired-source-alias-reuse",
+    "RET-08/retired-source-history-after-takeover"
+  ],
+  "reporting_workers": [
+    "NOT-01/real-managed-enrollment"
+  ],
+  "gateway_peer_isolation": [
+    "SEC-08/actual-foreign-uid-gateway-socket"
+  ],
+  "shared_contract_refusals": [
+    "NOT-13/shared-destination-refusal",
+    "NOT-13/shared-freshness-refusal",
+    "NOT-13/shared-consumer-activity-refusal"
+  ],
+  "monitoring_policy_identity": [
+    "MON-12/changed-endpoint-retirement",
+    "MON-12/changed-criterion-retirement"
+  ],
+  "managed_reporting": [
+    "NOT-02/monitor-incident-through-gateway",
+    "NOT-02/monitor-recovery-through-gateway",
+    "NOT-01/backup-incident-through-gateway",
+    "NOT-03/simultaneous-source-outage",
+    "NOT-01/backup-data-after-delivery",
+    "NOT-04/capture-during-provider-rejection",
+    "TEL-02/managed-rate-limit-restart"
+  ],
+  "gateway_outage_backlog": [
+    "NOT-04/gateway-offline-producer-restart",
+    "NOT-05/expired-backlog-current-summary"
+  ],
+  "gateway_protocol_boundaries": [
+    "NOT-07/actual-rpc-identical-accepted-replay",
+    "NOT-07/actual-rpc-changed-text",
+    "NOT-07/actual-rpc-changed-sequence",
+    "SEC-11/actual-rpc-foreign-producer",
+    "SEC-11/actual-rpc-foreign-epoch",
+    "SEC-11/actual-rpc-unknown-route",
+    "NOT-08/actual-rpc-future-observation",
+    "NOT-08/actual-rpc-conflicting-snapshot",
+    "NOT-08/actual-rpc-decreased-sequence",
+    "NOT-08/actual-rpc-future-evaluation",
+    "NOT-08/actual-rpc-excess-evidence-horizon"
+  ],
+  "gateway_storage_unavailable": [
+    "NOT-11/kernel-readonly-gateway-state",
+    "NOT-11/gateway-storage-recovery"
+  ],
+  "managed_provider_faults": [
+    "TEL-03/managed-500-restart",
+    "TEL-04/managed-401-restart",
+    "TEL-05/managed-truncated-reply-restart",
+    "TEL-05/managed-lost-reply-restart"
+  ],
+  "gateway_sigkill_after_acceptance": [
+    "NOT-06/actual-sigkill-after-provider-observation",
+    "TEL-05/ambiguous-process-death-no-resend"
+  ],
+  "browser_receipt_window": [
+    "WEB-07/actual-rpc-bounded-browser-window"
+  ],
+  "provider_fixture": [],
+  "command_workers": [
+    "CMD-01/actual-tls-command-enrollment"
+  ],
+  "command_provider_roundtrip": [
+    "CMD-01/actual-provider-to-backup-and-reply"
+  ],
+  "command_provider_refusals": [
+    "CMD-02/tls-intake-foreign-actor",
+    "CMD-02/tls-intake-foreign-chat",
+    "CMD-02/tls-intake-foreign-thread",
+    "CMD-02/tls-intake-forwarded",
+    "CMD-02/tls-intake-sender-chat",
+    "CMD-02/tls-intake-forged-reply",
+    "CMD-02/tls-intake-future-date",
+    "CMD-09/tls-intake-oversized",
+    "CMD-03/gateway-and-receiver-restart-cursor"
+  ],
+  "command_mutation_replay": [
+    "CMD-03/actual-ack-mutation-replay",
+    "CMD-04/actual-stale-decision-revision",
+    "CMD-02/actual-foreign-incident-target"
+  ],
+  "interrupted_helper_upgrade": [
+    "PKG-06/interrupted-helper-with-queued-command"
+  ],
+  "command_withdraw_queued_authority": [
+    "CMD-07/disable-with-real-queued-mutation",
+    "CMD-04/withdraw-queued-mutation-permission"
+  ],
+  "parallel_instances": [
+    "INV-03/same-host-prod-test-capture-restore",
+    "INV-06/two-owned-instances-service-scoping",
+    "RET-12/actual-maintenance-matches-public-preview",
+    "INV-03/same-host-instance-scoped-retention"
+  ],
+  "custom_path_declaration": [],
+  "custom_paths_restart": [
+    "ENV-06/custom-paths-with-spaces",
+    "ENV-06/retained-path-relocation-refused",
+    "ENR-08/custom-paths-uninstall"
+  ],
+  "endurance": [
+    "OPS-01/short-driver-validation"
+  ],
+  "capacity_objectives": [
+    "RST-12/configured-large-dataset-objectives",
+    "OPS-06/configured-large-dataset-objectives"
+  ],
+  "dashboard_browser": [
+    "WEB-05/cached-refresh-source-and-provider-offline",
+    "WEB-12/four-concurrent-browser-clients",
+    "WEB-11/actual-policy-revision-history",
+    "WEB-06/projection-stale",
+    "WEB-06/projection-future",
+    "WEB-06/projection-missing",
+    "WEB-06/projection-future-backup",
+    "WEB-06/projection-missing-observation",
+    "WEB-06/projection-malformed-observation",
+    "WEB-06/projection-numeric-observation",
+    "WEB-06/projection-missing-expiry",
+    "WEB-06/projection-expired-observation",
+    "WEB-08/projection-hostile-text",
+    "WEB-09/projection-empty",
+    "WEB-10/width-360-keyboard-refresh",
+    "WEB-10/width-768-keyboard-refresh",
+    "WEB-10/width-1440-keyboard-refresh",
+    "@Chromium renders real state, refreshes, loses stale green on disconnect and recovers without starting jobs"
+  ]
+}

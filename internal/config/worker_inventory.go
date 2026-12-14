@@ -1,10 +1,13 @@
 package config
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -13,6 +16,8 @@ import (
 var desiredToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
 
 var desiredLEDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$`)
+
+var desiredLEDDevice = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 
 type inventoryV3 struct {
 	Version int                 `yaml:"version"`
@@ -33,27 +38,38 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 	if err := validateDesiredNode(doc, "inventory"); err != nil {
 		return inv, err
 	}
+	fields := yamlFields(doc, map[*yaml.Node]bool{})
+	servers := yamlFields(fields["servers"], map[*yaml.Node]bool{})
 	var raw inventoryV3
 	if err := DecodeConfig(file, data, &raw); err != nil {
+		// Custom YAML decoders lack the containing alias. Locate the exact
+		// failed node without including any provider values in diagnostics.
+		var field *providerFieldError
+		if errors.As(err, &field) {
+			for alias, server := range servers {
+				n := yamlFields(server, map[*yaml.Node]bool{})["notification_worker"]
+				providers := yamlFields(n, map[*yaml.Node]bool{})["providers"]
+				if providers != nil && providers.Line == field.line && providers.Column == field.column && ValidInventoryName(alias) {
+					return inv, fmt.Errorf("%s: servers.%s.notification_worker.%w", file, alias, field)
+				}
+			}
+		}
 		return inv, err
 	}
 	if raw.Version != 3 || len(raw.Servers) == 0 {
 		return inv, fmt.Errorf("inventory requires version: 3 and nonempty servers")
 	}
-	fields := yamlFields(doc, map[*yaml.Node]bool{})
-	servers := yamlFields(fields["servers"], map[*yaml.Node]bool{})
-	names := make([]string, 0, len(raw.Servers))
-	for name := range raw.Servers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(raw.Servers))
 	for _, name := range names {
 		s := raw.Servers[name]
 		fail := func(err error) (ServerInventory, error) { return inv, fmt.Errorf("servers.%s: %w", name, err) }
-		if !ValidInventoryName(name) || !HostPattern.MatchString(s.Host) || !UserPattern.MatchString(s.User) {
-			return fail(fmt.Errorf("explicit valid server name, host and user required"))
-		}
 		present := yamlFields(servers[name], map[*yaml.Node]bool{})
+		if present["user"] == nil {
+			s.User = "deploy"
+		}
+		if !ValidInventoryName(name) || !HostPattern.MatchString(s.Host) || !UserPattern.MatchString(s.User) {
+			return fail(fmt.Errorf("invalid server name, host or SSH user (omit user to use deploy)"))
+		}
 		if s.SSHPort == 0 && present["ssh_port"] == nil {
 			s.SSHPort = 22
 		}
@@ -91,10 +107,7 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 			if n.Worker == "" && s.Notification != nil {
 				n.Worker = name
 			}
-			if n.Enabled == nil {
-				enabled := n.Worker != ""
-				n.Enabled = &enabled
-			}
+			n.Enabled = cmp.Or(n.Enabled, new(n.Worker != ""))
 		}
 		if s.Backup != nil {
 			if err = normalizeBackupDeclaration(file, s.Backup); err != nil {
@@ -104,10 +117,7 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 			if n.Worker == "" && n.Primary == "" && s.Notification != nil {
 				n.Worker = name
 			}
-			if n.Enabled == nil {
-				enabled := n.Worker != "" || n.Primary != ""
-				n.Enabled = &enabled
-			}
+			n.Enabled = cmp.Or(n.Enabled, new(n.Worker != "" || n.Primary != ""))
 			if n.Worker != "" && n.Route == "" {
 				n.Route = "alerts"
 			}
@@ -116,74 +126,75 @@ func readInventoryV3(file string, data []byte, doc *yaml.Node) (ServerInventory,
 		inv.Servers[name] = ServerConfig{Host: s.Host, User: s.User, SSHPort: s.SSHPort, SSHKey: s.SSHKey, KnownHostsFile: s.KnownHostsFile, Stack: s.Stack, Desired: &desired}
 	}
 	for _, name := range names {
-		s := inv.Servers[name]
-		if m := s.Desired.Monitor; m != nil {
-			for _, alias := range m.Targets {
-				target, exists := inv.Servers[alias]
-				if !exists || target.User == "root" {
-					return inv, fmt.Errorf("servers.%s.monitor_worker.targets: select existing rootless server aliases", name)
-				}
-			}
-			if m.Notifications.Worker != "" {
-				if m.Notifications.Worker != name || s.Desired.Notification == nil {
-					return inv, fmt.Errorf("servers.%s.monitor_worker.notifications.worker: select this host's notification worker", name)
-				}
-				if len(s.Desired.Notification.Routes) > 0 {
-					if _, exists := s.Desired.Notification.Routes[m.Notifications.Route]; !exists {
-						return inv, fmt.Errorf("servers.%s.monitor_worker.notifications.route: unknown route", name)
-					}
-				}
-			}
-		}
-		b := s.Desired.Backup
-		if b == nil {
-			continue
-		}
-		seen := map[string]bool{}
-		for _, alias := range b.Sources {
-			source, ok := inv.Servers[alias]
-			if !ok {
-				return inv, fmt.Errorf("servers.%s.backup_worker.sources: unknown source %s", name, alias)
-			}
-			account := serverAccount(source)
-			if source.User == "root" || seen[account] || account == serverAccount(s) {
-				return inv, fmt.Errorf("servers.%s.backup_worker.sources: sources require distinct rootless SSH accounts", name)
-			}
-			seen[account] = true
-		}
-		n := b.Notifications
-		if n.Worker != "" {
-			target, ok := inv.Servers[n.Worker]
-			if !ok || target.Desired == nil || target.Desired.Notification == nil {
-				return inv, fmt.Errorf("servers.%s.backup_worker.notifications.worker: referenced worker is absent", name)
-			}
-			if n.Worker != name {
-				return inv, fmt.Errorf("servers.%s.backup_worker.notifications.worker: cross-server notification transport is not supported", name)
-			}
-			if len(target.Desired.Notification.Routes) > 0 {
-				if _, ok := target.Desired.Notification.Routes[n.Route]; !ok {
-					return inv, fmt.Errorf("servers.%s.backup_worker.notifications.route: unknown route", name)
-				}
-			}
-			if producer, explicit := target.Desired.Notification.Producers["backup-worker"]; explicit && WorkerEnabled(b.Enabled) && WorkerEnabled(n.Enabled) {
-				allowed := false
-				for _, route := range producer.Routes {
-					allowed = allowed || route == n.Route
-				}
-				if !allowed {
-					return inv, fmt.Errorf("servers.%s.backup_worker.notifications.route: not allowed by notification_worker.producers.backup-worker.routes", name)
-				}
-			}
+		if err := validateWorkerReferences(inv, name); err != nil {
+			return inv, err
 		}
 	}
 	return inv, nil
 }
 
-func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
-	if b.Enabled == nil {
-		v := true
-		b.Enabled = &v
+// Resolve references only after all hosts have their default accounts and routes.
+func validateWorkerReferences(inv ServerInventory, name string) error {
+	s := inv.Servers[name]
+	if m := s.Desired.Monitor; m != nil {
+		for _, alias := range m.Targets {
+			target, exists := inv.Servers[alias]
+			if !exists || target.User == "root" {
+				return fmt.Errorf("servers.%s.monitor_worker.targets: select existing rootless server aliases", name)
+			}
+		}
+		if m.Notifications.Worker != "" {
+			if m.Notifications.Worker != name || s.Desired.Notification == nil {
+				return fmt.Errorf("servers.%s.monitor_worker.notifications.worker: select this host's notification worker", name)
+			}
+			if len(s.Desired.Notification.Routes) > 0 {
+				if _, exists := s.Desired.Notification.Routes[m.Notifications.Route]; !exists {
+					return fmt.Errorf("servers.%s.monitor_worker.notifications.route: unknown route", name)
+				}
+			}
+		}
 	}
+	b := s.Desired.Backup
+	if b == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, alias := range b.Sources {
+		source, ok := inv.Servers[alias]
+		if !ok {
+			return fmt.Errorf("servers.%s.backup_worker.sources: unknown source %s", name, alias)
+		}
+		account := serverAccount(source)
+		if source.User == "root" || seen[account] || account == serverAccount(s) {
+			return fmt.Errorf("servers.%s.backup_worker.sources: sources require distinct rootless SSH accounts", name)
+		}
+		seen[account] = true
+	}
+	n := b.Notifications
+	if n.Worker != "" {
+		target, ok := inv.Servers[n.Worker]
+		if !ok || target.Desired == nil || target.Desired.Notification == nil {
+			return fmt.Errorf("servers.%s.backup_worker.notifications.worker: referenced worker is absent", name)
+		}
+		if n.Worker != name {
+			return fmt.Errorf("servers.%s.backup_worker.notifications.worker: cross-server notification transport is not supported", name)
+		}
+		if len(target.Desired.Notification.Routes) > 0 {
+			if _, ok := target.Desired.Notification.Routes[n.Route]; !ok {
+				return fmt.Errorf("servers.%s.backup_worker.notifications.route: unknown route", name)
+			}
+		}
+		if producer, explicit := target.Desired.Notification.Producers["backup-worker"]; explicit && WorkerEnabled(b.Enabled) && WorkerEnabled(n.Enabled) {
+			if !slices.Contains(producer.Routes, n.Route) {
+				return fmt.Errorf("servers.%s.backup_worker.notifications.route: not allowed by notification_worker.producers.backup-worker.routes", name)
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
+	b.Enabled = cmp.Or(b.Enabled, new(true))
 	if b.Freshness == "" {
 		switch b.Schedule {
 		case "daily":
@@ -192,9 +203,7 @@ func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
 			b.Freshness = "170h"
 		}
 	}
-	if b.Timezone == "" {
-		b.Timezone = "UTC"
-	}
+	b.Timezone = cmp.Or(b.Timezone, "UTC")
 	if b.Storage.Mode == "" {
 		b.Storage.Mode = "home"
 		if b.Storage.RequireMount != "" {
@@ -219,7 +228,7 @@ func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
 		return fmt.Errorf("backup_worker.storage.path: invalid target path")
 	}
 	n := b.Notifications
-	if n.Worker != "" && (n.Primary != "" || n.Fallback != "" || n.Signal != nil || n.Telegram != nil) {
+	if n.Worker != "" && n.hasLegacyProvider() {
 		return fmt.Errorf("backup_worker.notifications: shared worker and legacy providers are mutually exclusive")
 	}
 	if n.Route != "" && !desiredToken.MatchString(n.Route) || n.Worker != "" && !ValidInventoryName(n.Worker) {
@@ -232,10 +241,8 @@ func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
 		if !ValidInventoryName(alias) || strings.TrimSpace(reason) == "" || len(reason) > 1024 || strings.ContainsAny(reason, "\x00\r\n") {
 			return fmt.Errorf("backup_worker.retire_sources: expected source alias and a bounded single-line reason")
 		}
-		for _, active := range b.Sources {
-			if alias == active {
-				return fmt.Errorf("backup_worker.retire_sources: a retired source cannot remain in sources")
-			}
+		if slices.Contains(b.Sources, alias) {
+			return fmt.Errorf("backup_worker.retire_sources: a retired source cannot remain in sources")
 		}
 	}
 	// Reuse schedule, retention, capture, source and timing validation. Runtime
@@ -254,7 +261,7 @@ func normalizeBackupDeclaration(file string, b *BackupDeclaration) error {
 	b.Notifications.WorkerNotifications = c.Notifications
 	b.Storage.MinFreeBytes = c.Storage.MinFreeBytes
 	b.RestoreChecks = c.RestoreChecks
-	sort.Strings(b.Sources)
+	slices.Sort(b.Sources)
 	if err = validateWorkerPaths(b.Paths); err != nil {
 		return err
 	}
@@ -265,11 +272,30 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 	if n.Artifacts.Image != "" || n.Artifacts.RelayImage != "" {
 		return fmt.Errorf("artifacts: image and relay_image belong to backup_worker; notification-worker uses native helper/provider artifacts")
 	}
-	if n.Enabled == nil {
-		v := true
-		n.Enabled = &v
+	n.Enabled = cmp.Or(n.Enabled, new(true))
+	if err := normalizeProviders(file, n.Providers); err != nil {
+		return err
 	}
-	for name, p := range n.Providers {
+	if err := normalizeNotificationRoutes(n); err != nil {
+		return err
+	}
+	if err := normalizeCommandBindings(&n.Commands, n.Providers); err != nil {
+		return err
+	}
+	if err := normalizeStatusLEDs(file, &n.StatusLEDs); err != nil {
+		return err
+	}
+	if err := normalizeCommandPermissions(n.Commands.Permissions); err != nil {
+		return err
+	}
+	if err := validateWorkerPaths(n.Paths); err != nil {
+		return err
+	}
+	return normalizeArtifacts(file, &n.Artifacts)
+}
+
+func normalizeProviders(file string, providers ProviderDeclarations) error {
+	for name, p := range providers {
 		if name == "telegram" && (p.AccountFile != "" || p.RecipientFile != "" || p.AccountInput != "" || p.RecipientInput != "" || p.Socket != "" || p.Data != "" || p.Executable != "") {
 			return fmt.Errorf("providers.telegram: Signal fields are not allowed")
 		}
@@ -299,8 +325,12 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 				*pair[1] = v
 			}
 		}
-		n.Providers[name] = p
+		providers[name] = p
 	}
+	return nil
+}
+
+func normalizeNotificationRoutes(n *NotificationDeclaration) error {
 	if len(n.Providers) == 1 && len(n.Routes) == 0 {
 		for name := range n.Providers {
 			n.Routes = map[string]NotificationRoute{"alerts": {Primary: name}}
@@ -317,21 +347,11 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 		}
 	}
 	l := &n.Limits
-	if l.MaxMessages == 0 {
-		l.MaxMessages = 10000
-	}
-	if l.MaxPayloadBytes == 0 {
-		l.MaxPayloadBytes = 64 << 20
-	}
-	if l.MaxDatabaseBytes == 0 {
-		l.MaxDatabaseBytes = 512 << 20
-	}
-	if l.MinFreeBytes == 0 {
-		l.MinFreeBytes = 128 << 20
-	}
-	if l.ReceiptAuditDays == 0 {
-		l.ReceiptAuditDays = 90
-	}
+	l.MaxMessages = cmp.Or(l.MaxMessages, 10000)
+	l.MaxPayloadBytes = cmp.Or(l.MaxPayloadBytes, 64<<20)
+	l.MaxDatabaseBytes = cmp.Or(l.MaxDatabaseBytes, 512<<20)
+	l.MinFreeBytes = cmp.Or(l.MinFreeBytes, 128<<20)
+	l.ReceiptAuditDays = cmp.Or(l.ReceiptAuditDays, 90)
 	if l.MaxMessages < 1 || l.MaxMessages > 10000 || l.MaxPayloadBytes < 1024 || l.MaxPayloadBytes > 64<<20 || l.MaxDatabaseBytes < 1<<20 || l.MinFreeBytes < 0 || l.ReceiptAuditDays < 90 || l.ReceiptAuditDays > 3650 {
 		return fmt.Errorf("limits: invalid storage or audit limits")
 	}
@@ -339,19 +359,10 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 		if !ValidInventoryName(name) {
 			return fmt.Errorf("producers: invalid name")
 		}
-		if p.Required == nil {
-			v := true
-			p.Required = &v
-		}
-		if p.MaxSilenceSeconds == 0 {
-			p.MaxSilenceSeconds = 120
-		}
-		if p.MaxEvidenceSeconds == 0 {
-			p.MaxEvidenceSeconds = 7200
-		}
-		if p.MaxMessages == 0 {
-			p.MaxMessages = 1000
-		}
+		p.Required = cmp.Or(p.Required, new(true))
+		p.MaxSilenceSeconds = cmp.Or(p.MaxSilenceSeconds, 120)
+		p.MaxEvidenceSeconds = cmp.Or(p.MaxEvidenceSeconds, 7200)
+		p.MaxMessages = cmp.Or(p.MaxMessages, 1000)
 		if len(p.Routes) == 0 && n.Routes["alerts"].Primary != "" {
 			p.Routes = []string{"alerts"}
 		}
@@ -368,90 +379,89 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 			}
 			seen[r] = true
 		}
-		seen = map[string]bool{}
-		for _, k := range p.ContextKinds {
-			if !desiredToken.MatchString(k) || seen[k] {
-				return fmt.Errorf("producers.%s.context_kinds: invalid or duplicate kind", name)
-			}
-			seen[k] = true
+		if !sortDistinctTokens(p.ContextKinds) {
+			return fmt.Errorf("producers.%s.context_kinds: invalid or duplicate kind", name)
 		}
-		sort.Strings(p.Routes)
-		sort.Strings(p.ContextKinds)
+		slices.Sort(p.Routes)
 		n.Producers[name] = p
 	}
-	if n.Commands.Mode == "" {
-		n.Commands.Mode = "read"
-	}
-	if n.Commands.Mode != "read" && n.Commands.Mode != "mutation" {
+	return nil
+}
+
+func normalizeCommandBindings(commands *CommandDeclaration, providers ProviderDeclarations) error {
+	commands.Mode = cmp.Or(commands.Mode, "read")
+	if commands.Mode != "read" && commands.Mode != "mutation" {
 		return fmt.Errorf("commands.mode: expected read or mutation")
 	}
-	for name, c := range n.Commands.Conversations {
+	for name, c := range commands.Conversations {
 		if !desiredToken.MatchString(name) || !desiredToken.MatchString(c.Account) || c.NativeID == "" {
 			return fmt.Errorf("commands.conversations.%s: account and native_id required", name)
 		}
-		if _, ok := n.Providers[c.Provider]; !ok {
+		if _, ok := providers[c.Provider]; !ok {
 			return fmt.Errorf("commands.conversations.%s: unknown provider", name)
 		}
 	}
-	if n.Commands.Enabled {
+	if commands.Enabled {
 		accounts := map[string]string{}
-		for _, conversation := range n.Commands.Conversations {
+		for _, conversation := range commands.Conversations {
 			if old := accounts[conversation.Provider]; old != "" && old != conversation.Account {
 				return fmt.Errorf("commands.conversations: one account per provider is supported")
 			}
 			accounts[conversation.Provider] = conversation.Account
 		}
 		for name, account := range accounts {
-			p := n.Providers[name]
+			p := providers[name]
 			if p.Account != "" && p.Account != account {
 				return fmt.Errorf("providers.%s.account differs from command conversations", name)
 			}
 			p.Account = account
-			n.Providers[name] = p
+			providers[name] = p
 		}
 	}
-	for name, p := range n.Providers {
+	for name, p := range providers {
 		if p.Conversation == "" {
 			continue
 		}
-		conversation, ok := n.Commands.Conversations[p.Conversation]
-		if !n.Commands.Enabled || !ok || conversation.Provider != name || conversation.Account != p.Account {
+		conversation, ok := commands.Conversations[p.Conversation]
+		if !commands.Enabled || !ok || conversation.Provider != name || conversation.Account != p.Account {
 			return fmt.Errorf("providers.%s.conversation requires a matching enabled command conversation", name)
 		}
 		if name == "telegram" && (p.ChatIDFile != "" || p.ChatIDInput != "") || name == "signal" && (p.RecipientFile != "" || p.RecipientInput != "") {
 			return fmt.Errorf("providers.%s.conversation excludes fixed recipient references", name)
 		}
 	}
-	for alias, producer := range n.Commands.Workers {
+	for alias, producer := range commands.Workers {
 		if !desiredToken.MatchString(alias) || !ValidInventoryName(producer) {
 			return fmt.Errorf("commands.workers: invalid alias or producer")
 		}
 	}
-	for _, p := range n.Commands.Permissions {
+	for _, p := range commands.Permissions {
 		if p.Actor == "" || len(p.Permissions) == 0 {
 			return fmt.Errorf("commands.permissions: actor and permissions required")
 		}
-		if _, ok := n.Commands.Conversations[p.Conversation]; !ok {
+		if _, ok := commands.Conversations[p.Conversation]; !ok {
 			return fmt.Errorf("commands.permissions: unknown conversation")
 		}
-		if _, ok := n.Commands.Workers[p.Worker]; !ok {
+		if _, ok := commands.Workers[p.Worker]; !ok {
 			return fmt.Errorf("commands.permissions: unknown worker alias")
 		}
 	}
-	if n.StatusLEDs.Daemon.Mode == "" {
-		n.StatusLEDs.Daemon.Mode = "managed"
-	}
-	if n.StatusLEDs.Daemon.Mode != "managed" && n.StatusLEDs.Daemon.Mode != "existing" {
+	return nil
+}
+
+func normalizeStatusLEDs(file string, leds *LEDDeclaration) error {
+	leds.Daemon.Mode = cmp.Or(leds.Daemon.Mode, "managed")
+	if leds.Daemon.Mode != "managed" && leds.Daemon.Mode != "existing" {
 		return fmt.Errorf("status_leds.daemon.mode: expected managed or existing")
 	}
-	if n.StatusLEDs.Socket != "" && !TargetPath(n.StatusLEDs.Socket) {
+	if leds.Socket != "" && !TargetPath(leds.Socket) {
 		return fmt.Errorf("status_leds.socket: invalid target path")
 	}
-	if n.StatusLEDs.Enabled && n.StatusLEDs.Daemon.Mode == "existing" && n.StatusLEDs.Socket == "" {
+	if leds.Enabled && leds.Daemon.Mode == "existing" && leds.Socket == "" {
 		return fmt.Errorf("status_leds.socket: required for existing daemon")
 	}
-	daemon := &n.StatusLEDs.Daemon
-	if daemon.Device != "" && (!regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`).MatchString(daemon.Device) || daemon.Mode == "existing") {
+	daemon := &leds.Daemon
+	if daemon.Device != "" && (!desiredLEDDevice.MatchString(daemon.Device) || daemon.Mode == "existing") {
 		return fmt.Errorf("status_leds.daemon.device: select a discovered device in managed mode")
 	}
 	if daemon.Mode == "existing" && (daemon.Artifact != "" || daemon.SHA256 != "") {
@@ -467,8 +477,8 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 			return err
 		}
 	}
-	for name, b := range n.StatusLEDs.Bindings {
-		if !ValidInventoryName(name) || !ValidInventoryName(b.Producer) || len(b.Subjects) == 0 || (b.LED != "green" && b.LED != "power") || b.LED == "power" && !n.StatusLEDs.PowerLED {
+	for name, b := range leds.Bindings {
+		if !ValidInventoryName(name) || !ValidInventoryName(b.Producer) || len(b.Subjects) == 0 || (b.LED != "green" && b.LED != "power") || b.LED == "power" && !leds.PowerLED {
 			return fmt.Errorf("status_leds.bindings.%s: invalid producer, subjects or LED (power requires power_led)", name)
 		}
 		for _, s := range b.Subjects {
@@ -477,8 +487,8 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 			}
 		}
 	}
-	for name, b := range n.StatusLEDs.Bindings {
-		bands := map[string][2]int{"baseline": {0, 9}, "ok": {10, 39}, "paused": {40, 59}, "warning": {60, 79}, "unknown": {80, 89}, "critical": {90, 100}}
+	bands := map[string][2]int{"baseline": {0, 9}, "ok": {10, 39}, "paused": {40, 59}, "warning": {60, 79}, "unknown": {80, 89}, "critical": {90, 100}}
+	for name, b := range leds.Bindings {
 		if len(b.Subjects) > 128 {
 			return fmt.Errorf("status_leds.bindings.%s: too many subjects", name)
 		}
@@ -496,29 +506,34 @@ func normalizeNotification(file string, n *NotificationDeclaration) error {
 			}
 		}
 	}
-	if len(n.StatusLEDs.Bindings) > 32 {
+	if len(leds.Bindings) > 32 {
 		return fmt.Errorf("status_leds.bindings: at most 32 mappings")
 	}
-	for i, p := range n.Commands.Permissions {
-		if p.Scope.WholeWorker && len(p.Scope.Subjects) != 0 || !p.Scope.WholeWorker && len(p.Scope.Subjects) == 0 || len(p.Scope.Subjects) > 128 {
+	return nil
+}
+
+func normalizeCommandPermissions(permissions []PermissionDeclaration) error {
+	for _, p := range permissions {
+		hasSubjects := len(p.Scope.Subjects) > 0
+		if p.Scope.WholeWorker == hasSubjects || len(p.Scope.Subjects) > 128 {
 			return fmt.Errorf("commands.permissions: explicit whole_worker or subject scope required")
 		}
-		sort.Strings(p.Scope.Subjects)
-		for j, subject := range p.Scope.Subjects {
-			if !desiredToken.MatchString(subject) || j > 0 && p.Scope.Subjects[j-1] == subject {
-				return fmt.Errorf("commands.permissions.scope: invalid or duplicate subject")
-			}
+		if !sortDistinctTokens(p.Scope.Subjects) {
+			return fmt.Errorf("commands.permissions.scope: invalid or duplicate subject")
 		}
-		sort.Strings(p.Permissions)
-		for j, permission := range p.Permissions {
-			if !desiredToken.MatchString(permission) || j > 0 && p.Permissions[j-1] == permission {
-				return fmt.Errorf("commands.permissions: invalid or duplicate permission")
-			}
+		if !sortDistinctTokens(p.Permissions) {
+			return fmt.Errorf("commands.permissions: invalid or duplicate permission")
 		}
-		n.Commands.Permissions[i] = p
 	}
-	if err := validateWorkerPaths(n.Paths); err != nil {
-		return err
+	return nil
+}
+
+func sortDistinctTokens(values []string) bool {
+	slices.Sort(values)
+	for i, v := range values {
+		if !desiredToken.MatchString(v) || i > 0 && v == values[i-1] {
+			return false
+		}
 	}
-	return normalizeArtifacts(file, &n.Artifacts)
+	return true
 }

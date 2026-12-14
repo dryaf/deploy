@@ -188,22 +188,22 @@ func TestDeliveryProvidersCoordinateRepeatedRotationAndQualification(t *testing.
 				paused.Mode, paused.DeliveryActivation = "verification", nil
 				validate := install.ValidateDeliveryProviderRotation
 				if limitsCase {
-					validate = install.ValidatePausedDeliveryLimits
+					validate = install.DeliveryChange("limits").Validate
 				}
 				if declarationCase {
-					validate = install.ValidatePausedDeliveryDeclaration
+					validate = install.DeliveryChange("declaration").Validate
 				}
 				if enrollmentCase {
-					validate = install.ValidatePausedDeliveryProviderEnrollment
+					validate = install.DeliveryChange("provider-enrollment").Validate
 				}
 				if destinationCase {
-					validate = install.ValidatePausedDeliveryDestination
+					validate = install.DeliveryChange("destination").Validate
 				}
 				if routesCase {
-					validate = install.ValidatePausedDeliveryRoutes
+					validate = install.DeliveryChange("routes").Validate
 				}
 				if producerCase || derivedCase {
-					validate = install.ValidatePausedDeliveryProducerPolicy
+					validate = install.DeliveryChange("producer").Validate
 				}
 				if e = validate(paused, before, after); e != nil {
 					return install.DeliveryProviderReview{}, e
@@ -371,7 +371,13 @@ func TestDeliveryProvidersCoordinateRepeatedRotationAndQualification(t *testing.
 					}
 					testutil.Must(t, os.WriteFile(path, saved, 0600))
 				}
-				if _, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", l); !handled || !errors.Is(e, lost) {
+				// A route-only edit must skip unrelated choices and retain that
+				// route operation when a checkpoint is lost.
+				candidates := []deliveryProviderLifecycle{l}
+				if routesCase {
+					candidates = []deliveryProviderLifecycle{{kind: "limits"}, {kind: "command-routes"}, l}
+				}
+				if _, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", candidates...); !handled || !errors.Is(e, lost) {
 					t.Fatal("missed provider boundary", handled, e)
 				}
 				l.boundary = nil
@@ -420,7 +426,7 @@ func TestDeliveryProvidersCoordinateRepeatedRotationAndQualification(t *testing.
 					testutil.Must(t, os.WriteFile(oldPath, saved, 0600))
 				}
 				for range 2 {
-					got, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", l)
+					got, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", candidates...)
 					wantState := "needs_qualification"
 					if declarationCase {
 						wantState = "reporting_connected"
@@ -447,7 +453,7 @@ func TestDeliveryProvidersCoordinateRepeatedRotationAndQualification(t *testing.
 					continue
 				}
 				ready = true
-				got, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", l)
+				got, handled, e := reconcileDeliveryProviders(ctx, f.r, f.paths, "/helper", candidates...)
 				if !handled || e != nil || got.State != "delivery_admitted" && got.State != "reporting_connected" {
 					t.Fatal("fresh qualification did not admit rotation", got, e)
 				}
@@ -489,7 +495,7 @@ func TestDeliveryProducerPolicyCannotRemoveActiveBackupRoute(t *testing.T) {
 	testutil.Must(t, err)
 	var input install.RuntimeInput
 	testutil.Must(t, safefs.DecodeJSON(raw, &input, maxControlFrame))
-	f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"audit"}, MaxMessages: 1000, MaxSilenceSeconds: 300, MaxEvidenceSeconds: 172800, PolicyHealth: true}}
+	f.r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"audit"}, MaxMessages: 1000, MaxSilenceSeconds: 300, MaxEvidenceSeconds: 172800, InteractiveContext: true, ContextKinds: []string{"incident"}}}
 	before := planTree(t, f.paths.Control)
 	if _, _, _, err = compileDeliveryLimits(f.r, f.paths, f.d, prior, input, raw, f.reservation); err == nil {
 		t.Fatal("removed active reporting route")

@@ -26,17 +26,11 @@ func TestBackupTakeoverFencesOldStateAndPreservesPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := openBackupState(filepath.Join(t.TempDir(), "recovered"), true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "recovered")
+	testutil.Must(t, RunCLI([]string{"recover", "--local", "--archive", a.dir.File().Name(), "--apply", "--state-dir", path}))
+	recovered, err := openBackupState(path, false)
+	testutil.Must(t, err)
 	defer recovered.Close()
-	if err = recovered.put("recovered_control", control); err != nil {
-		t.Fatal(err)
-	}
-	if err = recovered.put("mode", "recovery"); err != nil {
-		t.Fatal(err)
-	}
 	config := WorkerInstallation{WorkerID: testutil.ID(t, "w"), ArchiveID: a.identity.ID, ConfigHash: strings.Repeat("b", 64)}
 	if err = a.claimRecoveredWriter(recovered, config); err != nil {
 		t.Fatal(err)

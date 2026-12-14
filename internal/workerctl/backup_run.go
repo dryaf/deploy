@@ -63,7 +63,7 @@ func (c CLI) requestBackupRun(ctx context.Context, v Invocation, inv config.Serv
 		if e := json.NewEncoder(c.Out).Encode(result); e != nil {
 			return e
 		}
-	} else if e := printControlResult(c.Out, v.Server, "backup-worker", result); e != nil {
+	} else if e := c.showResult(v, "backup-worker", result); e != nil {
 		return e
 	}
 	if err == nil && (result.Code != "ok" || result.State != "start_requested" && result.State != "running_or_busy") {

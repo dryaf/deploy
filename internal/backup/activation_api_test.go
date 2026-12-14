@@ -128,3 +128,22 @@ func TestDeclaredActivationRejectsExpiredProofAndFailedOrFutureRun(t *testing.T)
 		}
 	}
 }
+
+func TestDeclaredActivationExplainsMissingQualification(t *testing.T) {
+	home, _, j, _ := declaredQualificationFixture(t)
+	deps := activationDependencies{
+		validate: func(WorkerInstallation, *backupState) ([]string, error) {
+			t.Fatal("unqualified worker reached activation")
+			return nil, nil
+		},
+		unitsActive: func(context.Context, []string) (bool, error) {
+			t.Fatal("unqualified worker inspected activation units")
+			return false, nil
+		},
+		enable: func(context.Context, []string) error { t.Fatal("unqualified worker enabled scheduling"); return nil },
+	}
+	_, err := activateDeclaredWorker(context.Background(), home, j.Declaration.DesiredHash, j.Declaration.HelperSHA256, deps)
+	if err == nil || !strings.Contains(err.Error(), "qualification evidence") {
+		t.Fatal(err)
+	}
+}

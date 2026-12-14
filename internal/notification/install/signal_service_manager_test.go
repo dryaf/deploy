@@ -99,6 +99,33 @@ func TestSignalServiceManagerProof(t *testing.T) {
 	}
 }
 
+func TestSignalServiceManagerEmptyArrayFormatting(t *testing.T) {
+	m := SignalServiceManifest{Spec: SignalServiceSpec{Root: "/private/service", UnitDirectory: "/private/units", Operation: "n_01234567890123456789012345678901"}}
+	for _, state := range []signalServiceState{{}, {Loaded: true}} {
+		p := signalServiceManagerProperties(m, state)
+		for _, key := range []string{"ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload", "ExecCondition", "EnvironmentFiles"} {
+			delete(p, key)
+		}
+		u := userSignalServiceManager{run: func(ctx context.Context, program string, args ...string) ([]byte, error) {
+			return signalServiceManagerOutput(t, m, p, program, args...)
+		}}
+		if got, err := u.Inspect(context.Background(), m); err != nil || got != state {
+			t.Fatal("empty array formatting rejected", got, err)
+		}
+		for _, key := range []string{"ExecStartPre", "ExecStopPost", "EnvironmentFiles"} {
+			p[key] = "/foreign"
+			if _, err := u.Inspect(context.Background(), m); err == nil {
+				t.Fatalf("nonempty %s accepted", key)
+			}
+			delete(p, key)
+		}
+		delete(p, "LoadState")
+		if _, err := u.Inspect(context.Background(), m); err == nil {
+			t.Fatal("missing scalar property accepted")
+		}
+	}
+}
+
 func TestSignalServiceCommandOutputHelper(t *testing.T) {
 	if os.Getenv("DEPLOY_SIGNAL_MANAGER_OUTPUT_HELPER") != "1" {
 		t.Skip("subprocess only")

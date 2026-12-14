@@ -2,11 +2,8 @@ package backup
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
-	"encoding/pem"
 	"flag"
 	"fmt"
 	"os"
@@ -26,11 +23,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Only send the selected administrator's endpoint. SSH credentials and trust
+// files stay on the operator host.
+type rotationEndpoint struct {
+	Host string `json:"host"`
+	User string `json:"user"`
+	Port int    `json:"port"`
+}
+
+func (e *rotationEndpoint) matches(s deploysource.WorkerSource) bool {
+	return e != nil && e.Host == s.Host && e.User == s.User && e.Port == s.Port
+}
+
 type workerLifecycleRequest struct {
-	DesiredHash string                                `json:"desired_hash,omitempty"`
-	Operation   string                                `json:"operation"`
-	Source      string                                `json:"source,omitempty"`
-	Results     []deploysource.SourceEnrollmentResult `json:"results,omitempty"`
+	RemovalTargets []SetupSourceTarget                   `json:"removal_targets,omitempty"`
+	Endpoint       *rotationEndpoint                     `json:"endpoint,omitempty"`
+	DesiredHash    string                                `json:"desired_hash,omitempty"`
+	Operation      string                                `json:"operation"`
+	Source         string                                `json:"source,omitempty"`
+	Results        []deploysource.SourceEnrollmentResult `json:"results,omitempty"`
 }
 
 type workerLifecycleJournal struct {
@@ -72,22 +83,46 @@ func lifecycleWorkerCLI(operation string, args []string) error {
 		return err
 	}
 	worker, ok := inventory.Servers[flags.Arg(0)]
-	if !ok || worker.BackupWorker == nil {
+	if !ok || worker.BackupWorker == nil && (worker.Desired == nil || worker.Desired.Backup == nil) {
 		return fmt.Errorf("unknown backup worker")
+	}
+	prepare := workerLifecycleRequest{Operation: operation + "-prepare", Source: *source}
+	if operation == "rotate-key" {
+		admin, exists := inventory.Servers[*source]
+		if !exists {
+			return fmt.Errorf("unknown source administrator alias")
+		}
+		prepare.Endpoint = &rotationEndpoint{Host: admin.Host, User: admin.User, Port: config.ServerEnvironment(admin).Port}
+	} else {
+		prepare.RemovalTargets = removalTargets(removalSources(worker, inventory.Servers))
 	}
 	if ui.DryRun {
 		fmt.Printf("[DRY] %s worker %s; archives retained; no SSH or mutation.\n", operation, flags.Arg(0))
 		return nil
 	}
-	journal, err := lifecycleRemote(worker, workerLifecycleRequest{Operation: operation + "-prepare", Source: *source})
+	journal, err := lifecycleRemote(worker, prepare)
 	if err != nil {
+		if operation == "rotate-key" {
+			return fmt.Errorf("could not confirm rotation preparation; check worker helper compatibility, pending setup, backup timer state and the installed source host, user and SSH port: %w", err)
+		}
 		return err
 	}
 	if journal.Stage == "complete" && operation == "uninstall" {
 		return nil
 	}
+	if operation == "uninstall" {
+		if err = checkRemovalTargets(journal.Installation, prepare.RemovalTargets); err != nil {
+			return err
+		}
+	}
 	sources := journal.Installation.Sources
 	if operation == "rotate-key" {
+		if journal.Operation != operation || journal.Stage != "prepared" || journal.Source.Alias != *source || !prepare.Endpoint.matches(journal.Source) {
+			return fmt.Errorf("prepared rotation differs from requested source")
+		}
+		if _, err = rotationFingerprint(journal); err != nil {
+			return err
+		}
 		sources = []deploysource.WorkerSource{journal.Source}
 	}
 	var results []deploysource.SourceEnrollmentResult
@@ -125,10 +160,31 @@ func privateKeyPublic(dir *safefs.Directory, name string) ([]byte, string, error
 		return nil, "", err
 	}
 	key, err := ssh.ParsePrivateKey(body)
-	if err != nil {
+	if err != nil || key.PublicKey().Type() != ssh.KeyAlgoED25519 {
 		return nil, "", fmt.Errorf("invalid owned private key")
 	}
 	return body, string(ssh.MarshalAuthorizedKey(key.PublicKey())), nil
+}
+
+// OpenSSH reads the adjacent .pub file before loading a private identity. Keep
+// that cache aligned with the journaled rotation, including retries after the
+// private key was replaced but before source qualification completed.
+func rotatePublicKey(keys *safefs.Directory, name, previous, public string) error {
+	next, _, _, _, err := ssh.ParseAuthorizedKey([]byte(public))
+	if err != nil {
+		return err
+	}
+	old, err := safefs.ReadFile(keys, name+".pub", 8192)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil {
+		key, _, _, _, e := ssh.ParseAuthorizedKey(old)
+		if e != nil || (ssh.FingerprintSHA256(key) != previous && ssh.FingerprintSHA256(key) != ssh.FingerprintSHA256(next)) {
+			return fmt.Errorf("worker public key changed outside rotation")
+		}
+	}
+	return safefs.ReplaceFile(keys, name+".pub", old, ssh.MarshalAuthorizedKey(next), 0600)
 }
 
 func runWorkerLifecycle() error {
@@ -171,20 +227,16 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 		return err
 	}
 	defer dir.Close()
-	var setupExpansion WorkerSetupJournal
-	if err = dir.ReadJSON("setup.json", &setupExpansion); err != nil {
+	var setup WorkerSetupJournal
+	if err = dir.ReadJSON("setup.json", &setup); err != nil {
 		return err
 	}
-	if setupExpansion.SourceExpansion != nil || setupExpansion.SourceRetirement != nil || setupExpansion.NotificationScope != nil {
+	if setup.SourceExpansion != nil || setup.SourceRetirement != nil || setup.NotificationScope != nil {
 		return fmt.Errorf("finish the retained source expansion before changing source access or uninstalling")
 	}
 	if request.DesiredHash != "" {
-		var setup WorkerSetupJournal
 		if !safefs.DigestPattern.MatchString(request.DesiredHash) {
 			return fmt.Errorf("invalid declared removal pin")
-		}
-		if err = dir.ReadJSON("setup.json", &setup); err != nil {
-			return err
 		}
 		desired := ""
 		if setup.Declaration != nil {
@@ -208,10 +260,10 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 	if readErr == nil && journal.Stage != "complete" && (journal.Operation != operation || operation == "rotate-key" && journal.Source.Alias != request.Source) {
 		return fmt.Errorf("another lifecycle operation requires completion")
 	}
-	if stage == "prepare" && (os.IsNotExist(readErr) || journal.Stage == "complete" && (operation == "rotate-key" || journal.Operation != operation)) {
-		var setup WorkerSetupJournal
-		if e := dir.ReadJSON("setup.json", &setup); e != nil {
-			return e
+	starting := stage == "prepare" && (os.IsNotExist(readErr) || journal.Stage == "complete" && (operation == "rotate-key" || journal.Operation != operation))
+	if starting {
+		if operation == "rotate-key" && (setup.Stage != "complete" || !setup.StateInitialized || setup.Updating || setup.RecoveryNeeded) {
+			return fmt.Errorf("finish backup setup or recovery before rotating a source key")
 		}
 		if setup.Activity != nil {
 			observed, e := inspectSetupLocked(context.Background(), root, home)
@@ -244,7 +296,7 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 		if request.DesiredHash != "" && operation == "uninstall" && (owner != nil || c.Policy.Notifications.Mode == "shared") {
 			return fmt.Errorf("shared backup removal requires producer retirement through the domain workflow before removing services")
 		}
-		journal = workerLifecycleJournal{Schema: 1, Operation: operation, Stage: "preparing", Installation: c, EnabledUnits: enabledWorkerUnitsFor(owner != nil), NotificationOwner: owner}
+		journal = workerLifecycleJournal{Schema: 1, Operation: operation, Stage: "preparing", Installation: c, NotificationOwner: owner}
 		if owner != nil {
 			journal.Schema = 2
 		}
@@ -271,8 +323,21 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 				return e
 			}
 			journal.Previous = ssh.FingerprintSHA256(key)
+			if err := verifySetupSourceKeys(root, setup); err != nil {
+				return err
+			}
+			if pin := setup.SourceEnrollments[request.Source].Fingerprint; pin != "" && pin != journal.Previous {
+				return fmt.Errorf("worker key differs from retained enrollment")
+			}
 		}
-		if err = dir.WriteJSON("lifecycle.json", journal, !os.IsNotExist(readErr)); err != nil {
+	}
+	// Check both a new preparation and a retry against the worker's pinned
+	// endpoint while holding the setup lease, before journaling or suspension.
+	if operation == "rotate-key" && stage == "prepare" && !request.Endpoint.matches(journal.Source) {
+		return fmt.Errorf("source administrator inventory changed; reconcile before rotating a source key")
+	}
+	if operation == "uninstall" && stage == "prepare" && journal.Stage != "complete" {
+		if err = checkRemovalTargets(journal.Installation, request.RemovalTargets); err != nil {
 			return err
 		}
 	}
@@ -296,6 +361,30 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 	}
 	if (owner == nil) != (journal.NotificationOwner == nil) || owner != nil && *owner != *journal.NotificationOwner {
 		return fmt.Errorf("notification ownership changed during worker lifecycle")
+	}
+	if starting {
+		if operation == "rotate-key" {
+			if err = rotationQualification(state, setup, journal, false); err != nil {
+				return err
+			}
+			journal.EnabledUnits, err = rotationTimerUnits()
+			if err != nil {
+				return err
+			}
+		} else {
+			journal.EnabledUnits = enabledWorkerUnitsFor(journal.NotificationOwner != nil)
+			if err = dir.WriteJSON("lifecycle.json", journal, !os.IsNotExist(readErr)); err != nil {
+				return err
+			}
+		}
+	}
+	if operation == "rotate-key" {
+		if journal.Stage != "prepared" && (stage != "prepare" || journal.Stage != "preparing") {
+			return fmt.Errorf("lifecycle preparation is incomplete")
+		}
+		if err = prepareRotationKey(dir, &journal, !os.IsNotExist(readErr)); err != nil {
+			return err
+		}
 	}
 	if err = state.put("mode", "maintenance"); err != nil {
 		return err
@@ -322,35 +411,6 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 		}
 	}
 	if stage == "prepare" {
-		if operation == "rotate-key" && journal.Stage == "preparing" {
-			keys, e := safefs.Open(filepath.Dir(journal.Source.KeyFile))
-			if e != nil {
-				return e
-			}
-			defer keys.Close()
-			name := filepath.Base(journal.Source.KeyFile) + ".next"
-			_, public, e := privateKeyPublic(keys, name)
-			if os.IsNotExist(e) {
-				_, private, e := ed25519.GenerateKey(rand.Reader)
-				if e != nil {
-					return e
-				}
-				block, e := ssh.MarshalPrivateKey(private, "deploy backup worker rotation")
-				if e != nil {
-					return e
-				}
-				if e = safefs.ReplaceFile(keys, name, nil, pem.EncodeToMemory(block), 0600); e != nil {
-					return e
-				}
-				_, public, e = privateKeyPublic(keys, name)
-				if e != nil {
-					return e
-				}
-			} else if e != nil {
-				return e
-			}
-			journal.PublicKey = public
-		}
 		journal.Stage = "prepared"
 		if err = dir.WriteJSON("lifecycle.json", journal, true); err != nil {
 			return err
@@ -361,11 +421,10 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 		return fmt.Errorf("lifecycle preparation is incomplete")
 	}
 	if operation == "rotate-key" {
-		key, _, _, _, e := ssh.ParseAuthorizedKey([]byte(journal.PublicKey))
+		fingerprint, e := rotationFingerprint(journal)
 		if e != nil {
 			return e
 		}
-		fingerprint := ssh.FingerprintSHA256(key)
 		if len(request.Results) != 1 || request.Results[0].SourceID != journal.Source.SourceID || request.Results[0].WorkerID != journal.Installation.WorkerID || request.Results[0].Fingerprint != fingerprint {
 			return fmt.Errorf("rotation acknowledgement differs from prepared key")
 		}
@@ -395,6 +454,9 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 			if e = safefs.ReplaceFile(keys, name, current, next, 0600); e != nil {
 				return e
 			}
+		}
+		if err = rotatePublicKey(keys, name, journal.Previous, journal.PublicKey); err != nil {
+			return err
 		}
 		if err = qualify(journal.Source, journal.Installation.Policy.Timeouts); err != nil {
 			return err
@@ -435,7 +497,15 @@ func workerLifecycleUsing(home string, request workerLifecycleRequest, qualify f
 			return e
 		}
 		setup.OwnedFiles[relative] = sharedSetupDigest(keyBytes)
+		publicBytes, e := safefs.ReadFile(keys, name+".pub", 8192)
+		if e != nil {
+			return e
+		}
+		setup.OwnedFiles[relative+".pub"] = sharedSetupDigest(publicBytes)
 		if err = dir.WriteJSON("setup.json", setup, true); err != nil {
+			return err
+		}
+		if err = rotationQualification(state, setup, journal, true); err != nil {
 			return err
 		}
 		if err = state.put("mode", "writer"); err != nil {

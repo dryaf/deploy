@@ -27,7 +27,7 @@ type setupFreshnessRuntime struct {
 }
 
 func ReconcileVerificationDerivedFreshnessScope(ctx context.Context, home string, request VerificationNotificationScopeChange, migrate func(ProducerReservation) (string, error)) (string, error) {
-	return reconcileNotificationScope(ctx, home, request, migrate, 14)
+	return reconcileNotificationScope(ctx, home, request, migrate, scopeDerivedFreshness)
 }
 
 // Reserve only routes an exact derived-deadline request to the notification
@@ -39,7 +39,7 @@ func inspectCoordinatedNotificationReservation(root, stateRoot *safefs.Directory
 	}
 	if j.NotificationScope != nil {
 		v := *j.NotificationScope
-		if !freshnessScope(v.Version) && !reportRouteScope(v.Version) && v.Version != 8 && v.Version != 19 {
+		if !freshnessScope(v.Version) && !reportRouteScope(v.Version) && v.Version != scopeVerificationRoutes && v.Version != scopeDeliveryRoutes {
 			return false, nil
 		}
 		if err := v.validate(); err != nil {

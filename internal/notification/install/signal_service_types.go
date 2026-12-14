@@ -128,14 +128,14 @@ func renderSignalService(m SignalServiceManifest) (string, error) {
 	if err := m.Spec.validate(); err != nil {
 		return "", err
 	}
-	body := "[Unit]\nDescription=Verify recovered deploy Signal account\nBefore=" + managedUnit + "\nStartLimitIntervalSec=60\nStartLimitBurst=3\n\n[Service]\nType=exec\nExecStart=" + systemdPath(m.executable()) + " notification-worker __signal-service-serve --local --root " + systemdArgument(m.Spec.Root) + " --operation " + systemdArgument(m.Spec.Operation) + "\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=35\nKillMode=control-group\nUMask=0077\nNoNewPrivileges=true\nPrivateUsers=true\nPrivateDevices=true\nProtectSystem=strict\nProtectHome=read-only\nReadWritePaths=" + systemdPath(m.Spec.Endpoint.Root) + "\nCapabilityBoundingSet=\nAmbientCapabilities=\nRestrictAddressFamilies=AF_UNIX\nRestrictSUIDSGID=true\nLockPersonality=true\nMemoryMax=256M\nTasksMax=64\nLimitNOFILE=1024\nCPUQuota=100%\n\n[Install]\nWantedBy=default.target\n"
+	body := "[Unit]\nDescription=Verify recovered deploy Signal account\nBefore=" + managedUnit + "\nStartLimitIntervalSec=60\nStartLimitBurst=3\n\n[Service]\nType=exec\nExecStart=" + systemdPath(m.executable()) + " notification-worker __signal-service-serve --local --root " + systemdArgument(m.Spec.Root) + " --operation " + systemdArgument(m.Spec.Operation) + "\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=35\nKillMode=control-group\nUMask=0077\nNoNewPrivileges=true\nPrivateUsers=true\nPrivateDevices=true\nProtectSystem=strict\nProtectHome=read-only\nReadWritePaths=" + systemdPath(m.Spec.Endpoint.Root) + "\nCapabilityBoundingSet=\nAmbientCapabilities=\nRestrictAddressFamilies=AF_UNIX\nLockPersonality=true\nMemoryMax=256M\nTasksMax=64\nLimitNOFILE=1024\nCPUQuota=100%\n\n[Install]\nWantedBy=default.target\n"
 	if m.Spec.Runtime != nil {
 		body = strings.Replace(body, "Description=Verify recovered deploy Signal account", "Description=Managed recovered deploy Signal account", 1)
 		body = strings.Replace(body, "ReadWritePaths="+systemdPath(m.Spec.Endpoint.Root), "ReadWritePaths="+systemdPath(m.Spec.Endpoint.Root)+" "+systemdPath(m.Endpoint.Spec.AccountState)+" "+systemdPath(m.Endpoint.Spec.InboxDestination), 1)
 		body = strings.Replace(body, "RestrictAddressFamilies=AF_UNIX", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", 1)
 		body = strings.Replace(body, "MemoryMax=256M", "MemoryMax=512M", 1)
 	}
-	return body, nil
+	return retainedUnitTemplate(body, m.UnitHash), nil
 }
 func (m SignalServiceManifest) commandArgs() []string {
 	return []string{m.executable(), "notification-worker", "__signal-service-serve", "--local", "--root", m.Spec.Root, "--operation", m.Spec.Operation}

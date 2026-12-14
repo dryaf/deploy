@@ -11,6 +11,23 @@ import (
 	"testing"
 )
 
+func TestInventoryEditExplainsGroupWritableCopy(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "server copy.yaml")
+	if err := os.WriteFile(file, []byte(backupOnlyInventory), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0664); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenInventoryEdit(file); err == nil || !strings.Contains(err.Error(), "chmod go-w -- '"+file+"'") {
+		t.Fatal("expected a safe permission hint", err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0664 {
+		t.Fatal("inventory permissions changed", err)
+	}
+}
+
 func TestConfigureJSONUnchangedAndReadonlyCandidate(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	file := filepath.Join(t.TempDir(), "server.yaml")

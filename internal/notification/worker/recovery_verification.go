@@ -160,16 +160,12 @@ func verifyCompletedPublication(ctx context.Context, d *safefs.Directory, lease 
 		}
 	}
 	im := p.Image
-	image, e := verifyRetainedPublication(ctx, d, lease, c, im.Operation, im.ReviewHash, im.CheckpointHash, im.ProofHash, im.ImageHash, nil)
+	image, proof, e := verifyRetainedPublicationProof(ctx, d, lease, c, im.Operation, im.ReviewHash, im.CheckpointHash, im.ProofHash, im.ImageHash, nil)
 	if e != nil {
 		return p, proof, e
 	}
 	if image != im {
 		return p, proof, fmt.Errorf("publication image changed")
-	}
-	proof, err = verifyRetainedCheckpoint(ctx, d, lease, c, im.Operation, im.ReviewHash, im.CheckpointHash, nil)
-	if err != nil {
-		return
 	}
 	if proof.OriginalSourceHash != p.OriginalSourceHash || proof.OriginalDatabaseHash != p.OriginalDatabaseHash {
 		return p, proof, fmt.Errorf("publication original source mismatch")
@@ -272,7 +268,7 @@ func OpenManagedRecoveryVerification(path string, c Config, expected protocol.Id
 	if !expected.Valid() || !safefs.ValidID(revision, "n") || !safefs.DigestPattern.MatchString(commit) {
 		return nil, fmt.Errorf("managed recovery requires identity, revision and commit pins")
 	}
-	s, err := openStore(path, c, false, nil, true, expected, commit)
+	s, err := openStore(path, c, storeAdmission{expected: expected, recoveryCommit: commit})
 	if err == nil {
 		s.installationRevision = revision
 	}

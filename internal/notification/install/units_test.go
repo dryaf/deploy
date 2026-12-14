@@ -8,6 +8,24 @@ import (
 	"testing"
 )
 
+func checkPriorSignalUnit(t *testing.T, path string, validate func(string) error) {
+	t.Helper()
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(current), "\nLockPersonality=true", "\nRestrictSUIDSGID=true\nLockPersonality=true", 1)
+	if legacy == string(current) || strings.Contains(string(current), "RestrictSUIDSGID") {
+		t.Fatal("unexpected installed Signal template")
+	}
+	if err := validate(managedDigest([]byte(legacy))); err != nil {
+		t.Fatal("prior Signal template rejected", err)
+	}
+	if err := validate(managedDigest([]byte(legacy + "RestartSec=20\n"))); err == nil {
+		t.Fatal("modified Signal template accepted")
+	}
+}
+
 func TestNotificationVerificationUnitPathsAndSystemd(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home %percent $literal")
@@ -24,10 +42,13 @@ func TestNotificationVerificationUnitPathsAndSystemd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fragment := range []string{"serve --local --verification", "RestrictAddressFamilies=AF_UNIX\n", "UMask=0077", "KillMode=control-group", "PrivateUsers=true", "PrivateDevices=true", "InaccessiblePaths=-%t/podman -%t/docker.sock", "ReadWritePaths=" + systemdPath(p.State)} {
+	for _, fragment := range []string{"serve --local --verification", "RestrictAddressFamilies=AF_UNIX\n", "UMask=0077", "KillMode=control-group", "NoNewPrivileges=true", "CapabilityBoundingSet=\n", "AmbientCapabilities=\n", "PrivateUsers=true", "PrivateDevices=true", "InaccessiblePaths=-%t/podman -%t/docker.sock", "ReadWritePaths=" + systemdPath(p.State)} {
 		if !strings.Contains(unit, fragment) {
 			t.Fatal("missing restriction", fragment, unit)
 		}
+	}
+	if strings.Contains(unit, "RestrictSUIDSGID=true") {
+		t.Fatal("service sandbox blocks the required openat2 syscall")
 	}
 	for _, path := range p.DeniedPaths {
 		if !strings.Contains(unit, "InaccessiblePaths="+systemdPath("-"+path)) {

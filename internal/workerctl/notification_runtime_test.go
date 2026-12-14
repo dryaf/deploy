@@ -1,13 +1,17 @@
 package workerctl
 
 import (
+	"context"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dryaf/deploy/internal/config"
 	"github.com/dryaf/deploy/internal/notification/interaction"
 	"github.com/dryaf/deploy/internal/notification/protocol"
 	"github.com/dryaf/deploy/internal/notification/provider"
+	"github.com/dryaf/deploy/internal/notification/worker"
 )
 
 func TestNotificationRuntimeCompilesNamedPolicy(t *testing.T) {
@@ -116,6 +120,60 @@ func TestNotificationCompilerRequiresExactReservedConsumerSet(t *testing.T) {
 	facts.Producers["invented"] = ProducerBinding{Producer: protocol.Producer{ID: "extra", Epoch: "one"}}
 	if _, err = CompileNotification(r.Desired, r.Facts, paths, facts); err == nil {
 		t.Fatal("accepted undeclared consumer")
+	}
+}
+
+func TestNotificationCompilerDeliveryOnlyBackupAcceptsIncidentContext(t *testing.T) {
+	r, paths := bootstrapControlFixture(t)
+	p := protocol.Producer{ID: "reserved-backup", Epoch: "one"}
+	profile := provider.Profile{Kind: "telegram", TokenFile: paths.Credentials + "/notification-worker/telegram-token", ChatFile: paths.Credentials + "/notification-worker/telegram-chat-id", Destination: strings.Repeat("a", 64)}
+	bindings := NotificationBindings{Providers: map[string]provider.Profile{"telegram": profile}, Producers: map[string]ProducerBinding{"backup-worker": {Producer: p}}}
+	compiled, err := CompileNotification(r.Desired, r.Facts, paths, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compiled.Input.Worker.Interaction != nil || r.Desired.Notification.Commands.Enabled {
+		t.Fatal("metadata enrollment enabled command intake")
+	}
+	state := t.TempDir()
+	if err = os.Chmod(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := worker.Open(state, compiled.Input.Worker, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Stage(p, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Activate(p, "one"); err != nil {
+		t.Fatal(err)
+	}
+	// Backup's actual snapshot protocol has no policy-health fault revision.
+	now := time.Now().UTC()
+	snapshot := protocol.Snapshot{Producer: p, Sequence: 1, BasisRevision: 1, ConfigRevision: "one", EvaluatedAt: now, Subjects: []protocol.Subject{{Key: "source/database", Condition: "critical", Reason: "source unavailable", ValidUntil: now.Add(time.Minute)}}}
+	if err = s.Replace(context.Background(), snapshot); err != nil {
+		t.Fatal("compiled gateway rejected the backup snapshot contract", err)
+	}
+	m := protocol.Message{Producer: p, Sequence: 1, ID: "backup-event", Generation: "one", Subject: "source/database", Kind: "failure", Severity: "critical", ObservedAt: time.Now().UTC(), Text: "Backup source unavailable", Route: "alerts", Context: &protocol.InteractionContext{Version: 1, ID: "backup-context", Revision: 1, Kind: "single", Targets: []protocol.Target{{Subject: "source/database", Kind: "incident", ID: "incident-one", Occurrence: "incident-one", EvidenceRevision: 1, DecisionRevision: 1}}}}
+	m.Incidents = []protocol.Incident{{Subject: m.Subject, ID: "incident-one", Revision: 1}}
+	job, err := s.Enqueue(context.Background(), m)
+	if err != nil || job.State != "queued" {
+		t.Fatal("delivery-only gateway rejected backup incident", job.State, err)
+	}
+	for _, policy := range []config.ProducerDeclaration{
+		{Routes: []string{"alerts"}},
+		{Routes: []string{"alerts"}, InteractiveContext: true, ContextKinds: []string{"source"}},
+	} {
+		r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": policy}
+		if _, err = CompileNotification(r.Desired, r.Facts, paths, bindings); err == nil || !strings.Contains(err.Error(), "context_kinds") {
+			t.Fatal("incompatible explicit backup metadata contract accepted", err)
+		}
+	}
+	r.Desired.Notification.Producers = map[string]config.ProducerDeclaration{"backup-worker": {Routes: []string{"alerts"}, InteractiveContext: true, ContextKinds: []string{"incident"}, PolicyHealth: true}}
+	if _, err = CompileNotification(r.Desired, r.Facts, paths, bindings); err == nil || !strings.Contains(err.Error(), "policy_health") {
+		t.Fatal("unsupported backup fault protocol admitted", err)
 	}
 }
 

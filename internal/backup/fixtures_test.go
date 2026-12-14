@@ -22,7 +22,11 @@ import (
 
 func archiveFixture(t *testing.T) (*backupArchive, *backupState, protocol.SnapshotAttempt, protocol.SnapshotHeader, []byte) {
 	t.Helper()
-	dir := t.TempDir()
+	return archiveFixtureAt(t, t.TempDir())
+}
+
+func archiveFixtureAt(t *testing.T, dir string) (*backupArchive, *backupState, protocol.SnapshotAttempt, protocol.SnapshotHeader, []byte) {
+	t.Helper()
 	archiveDir := filepath.Join(dir, "archive")
 	if err := os.Mkdir(archiveDir, 0700); err != nil {
 		t.Fatal(err)

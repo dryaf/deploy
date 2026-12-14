@@ -22,12 +22,15 @@ func verifyImageFixture(ctx context.Context, r *recoveryReconciler, v RecoveryPu
 }
 
 func TestVerifyRecoveryPublicationReadOnlyAndHistorical(t *testing.T) {
-	r, review, _, _, image := preparedImageFixture(t)
+	r, review, _, proof, image := preparedImageFixture(t)
 	ctx := context.Background()
 	before := retainedTreeHash(t, r.dir.File().Name())
 	for i := 0; i < 2; i++ {
-		got, err := verifyImageFixture(ctx, r, image, nil)
+		got, gotProof, err := verifyRetainedPublicationProof(ctx, r.dir, r.lease, r.config, image.Operation, image.ReviewHash, image.CheckpointHash, image.ProofHash, image.ImageHash, nil)
 		must(t, err)
+		if gotProof != proof {
+			t.Fatal("publication returned another checkpoint proof")
+		}
 		if got != image || got.PublicationAllowed || got.DeliveryEnabled || got.ExecutionEnabled {
 			t.Fatal("verification changed image or enabled runtime", got)
 		}

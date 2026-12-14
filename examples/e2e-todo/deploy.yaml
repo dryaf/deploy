@@ -1,0 +1,29 @@
+app_name: todo-e2e
+binary_name: todo
+# The E2E harness compiles the app into its disposable project before release.
+build:
+  arch: amd64
+  cmd: cp .fixture/todo build/todo
+artifacts:
+  include: [Dockerfile.vps]
+environments:
+  test:
+    server: app
+    target_dir: /home/podman/apps/todo
+    database:
+      driver: sqlite
+      source: data/todo.db
+      backup:
+        enabled: true
+    quadlet:
+      service_name: todo-e2e
+      image: localhost/todo-e2e:latest
+      dockerfile: Dockerfile.vps
+      router: {enabled: false}
+      env_file: ""
+      volumes: ["./data:/data"]
+      ports: ["8080:8080"]
+      auto_restart: true
+      health_url: http://127.0.0.1:8080/healthz
+      health_required: true
+      health_timeout: 30s

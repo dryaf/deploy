@@ -110,6 +110,13 @@ func TestFreshSignalServiceLifecycle(t *testing.T) {
 	ctx := context.Background()
 	m, err := i.setup(ctx, s)
 	testutil.Must(t, err)
+	checkPriorSignalUnit(t, filepath.Join(f.units, freshSignalUnit), func(digest string) error {
+		prior := m
+		prior.UnitHash = digest
+		prior.ManifestHash = ""
+		prior.ManifestHash = protocol.Hash(prior)
+		return prior.validate()
+	})
 	got, err := InspectFreshSignal(ctx, m.reference(), false)
 	testutil.Must(t, err)
 	if protocol.Hash(got) != protocol.Hash(m) {

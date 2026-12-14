@@ -9,6 +9,7 @@ import (
 
 type backupRecord struct {
 	Schema      int    `json:"schema"`
+	BackupID    string `json:"backup_id,omitempty"`
 	Database    string `json:"database"`
 	Snapshot    string `json:"snapshot"`
 	Environment string `json:"environment"`

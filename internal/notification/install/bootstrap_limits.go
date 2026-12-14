@@ -13,33 +13,76 @@ import (
 func validateManagedBootstrapLimits(m ManagedManifest, before, after Runtime) error {
 	return validateManagedBootstrapPolicy(m, before, after, "bootstrap-limits")
 }
-func isManagedPolicyOperation(operation string) bool {
-	return operation == "enrolled-command-activity" || operation == "enrolled-command-policy" || operation == "enrolled-commands" || operation == "enrolled-providers" || operation == "enrolled-producer" || operation == "enrolled-routes" || operation == "enrolled-freshness" || operation == "enrolled-limits" || operation == "bootstrap-limits" || operation == "bootstrap-routes" || operation == "bootstrap-providers"
+
+// EnrolledPolicy identifies an existing installer operation in a durable journal.
+type EnrolledPolicy string
+
+const (
+	EnrolledLimits          EnrolledPolicy = "enrolled-limits"
+	EnrolledFreshness       EnrolledPolicy = "enrolled-freshness"
+	EnrolledRoutes          EnrolledPolicy = "enrolled-routes"
+	EnrolledProducerPolicy  EnrolledPolicy = "enrolled-producer"
+	EnrolledProviders       EnrolledPolicy = "enrolled-providers"
+	EnrolledCommands        EnrolledPolicy = "enrolled-commands"
+	EnrolledCommandPolicy   EnrolledPolicy = "enrolled-command-policy"
+	EnrolledCommandActivity EnrolledPolicy = "enrolled-command-activity"
+)
+
+// Validation, read-only preflight and locked migration must agree on the
+// policy even when resuming an operation started by an earlier executable.
+var enrolledPolicies = map[EnrolledPolicy]struct {
+	validate  func(ManagedManifest, Runtime, Runtime) error
+	preflight func(context.Context, string, protocol.Identity, worker.Config, worker.Config) error
+	migrate   func(context.Context, string, protocol.Identity, worker.Config, worker.Config, string) (worker.EnrolledLimitsReceipt, error)
+}{
+	EnrolledLimits:          {ValidateManagedEnrolledLimits, worker.PreflightEnrolledLimits, worker.MigrateEnrolledLimits},
+	EnrolledFreshness:       {ValidateManagedEnrolledFreshness, worker.PreflightEnrolledFreshness, worker.MigrateEnrolledFreshness},
+	EnrolledRoutes:          {ValidateManagedEnrolledRoutes, worker.PreflightEnrolledRoutes, worker.MigrateEnrolledRoutes},
+	EnrolledProducerPolicy:  {ValidateManagedEnrolledProducerPolicy, worker.PreflightEnrolledProducerPolicy, worker.MigrateEnrolledProducerPolicy},
+	EnrolledProviders:       {ValidateManagedEnrolledProviders, worker.PreflightEnrolledProviders, worker.MigrateEnrolledProviders},
+	EnrolledCommands:        {ValidateManagedEnrolledCommands, worker.PreflightEnrolledCommands, worker.MigrateEnrolledCommands},
+	EnrolledCommandPolicy:   {ValidateManagedEnrolledCommandPolicy, worker.PreflightEnrolledCommandPolicy, worker.MigrateEnrolledCommandPolicy},
+	EnrolledCommandActivity: {ValidateManagedEnrolledCommandActivity, worker.PreflightEnrolledCommandActivity, worker.MigrateEnrolledCommandActivity},
 }
+
+func enrolledPolicyOperation(operation string) bool {
+	_, ok := enrolledPolicies[EnrolledPolicy(operation)]
+	return ok
+}
+
+func (p EnrolledPolicy) Validate(m ManagedManifest, before, after Runtime) error {
+	policy, ok := enrolledPolicies[p]
+	if !ok {
+		return fmt.Errorf("unknown enrolled policy %q", p)
+	}
+	return policy.validate(m, before, after)
+}
+
+func (p EnrolledPolicy) Preflight(ctx context.Context, state string, id protocol.Identity, before, after worker.Config) error {
+	policy, ok := enrolledPolicies[p]
+	if !ok {
+		return fmt.Errorf("unknown enrolled policy %q", p)
+	}
+	return policy.preflight(ctx, state, id, before, after)
+}
+
+func (p EnrolledPolicy) Migrate(ctx context.Context, spec ManagedSpec, expected string) (ManagedManifest, error) {
+	if !enrolledPolicyOperation(string(p)) {
+		return ManagedManifest{}, fmt.Errorf("unknown enrolled policy %q", p)
+	}
+	return newManagedInstaller().migrateBootstrapPolicy(ctx, spec, expected, string(p))
+}
+
+func isManagedPolicyOperation(operation string) bool {
+	return enrolledPolicyOperation(operation) || operation == "bootstrap-limits" || operation == "bootstrap-routes" || operation == "bootstrap-providers"
+}
+
 func validateManagedBootstrapPolicy(m ManagedManifest, before, after Runtime, operation string) error {
-	if operation == "enrolled-command-activity" {
-		return ValidateManagedEnrolledCommandActivity(m, before, after)
+	if policy, ok := enrolledPolicies[EnrolledPolicy(operation)]; ok {
+		return policy.validate(m, before, after)
 	}
-	if operation == "enrolled-command-policy" {
-		return ValidateManagedEnrolledCommandPolicy(m, before, after)
-	}
-	if operation == "enrolled-commands" {
-		return ValidateManagedEnrolledCommands(m, before, after)
-	}
-	if operation == "enrolled-providers" {
-		return ValidateManagedEnrolledProviders(m, before, after)
-	}
-	if operation == "enrolled-producer" {
-		return ValidateManagedEnrolledProducerPolicy(m, before, after)
-	}
-	if operation == "enrolled-routes" {
-		return ValidateManagedEnrolledRoutes(m, before, after)
-	}
-	if operation == "enrolled-freshness" {
-		return ValidateManagedEnrolledFreshness(m, before, after)
-	}
-	if operation == "enrolled-limits" {
-		return ValidateManagedEnrolledLimits(m, before, after)
+	if !isManagedPolicyOperation(operation) {
+		return fmt.Errorf("unsupported bootstrap policy operation")
 	}
 	if m.LEDOutput != nil && !safefs.ValidID(m.LEDOutput.Operation, "n") {
 		return fmt.Errorf("bootstrap policy require an exact completed LED output disposition")
@@ -81,6 +124,43 @@ func validateManagedBootstrapPolicy(m ManagedManifest, before, after Runtime, op
 	return nil
 }
 
+func preflightManagedPolicy(ctx context.Context, m ManagedManifest, before, after Runtime, operation string) error {
+	if err := validateManagedBootstrapPolicy(m, before, after, operation); err != nil {
+		return err
+	}
+	preflight := worker.PreflightBootstrapLimits
+	if policy, ok := enrolledPolicies[EnrolledPolicy(operation)]; ok {
+		preflight = policy.preflight
+	} else if operation == "bootstrap-routes" || operation == "bootstrap-providers" {
+		preflight = worker.PreflightBootstrapRoutes
+	}
+	return preflight(ctx, m.Paths.State, m.Identity, before.Worker, after.Worker)
+}
+
+func migrateManagedPolicy(ctx context.Context, m ManagedManifest, before, after worker.Config, operation, id string) error {
+	if policy, ok := enrolledPolicies[EnrolledPolicy(operation)]; ok {
+		_, err := policy.migrate(ctx, m.Paths.State, m.Identity, before, after, id)
+		return err
+	}
+	switch operation {
+	case "bootstrap-providers":
+		// Rotating a token alone keeps the audience. Recheck the stopped database
+		// without creating a new route generation.
+		if protocol.Hash(before) == protocol.Hash(after) {
+			return worker.PreflightBootstrapRoutes(ctx, m.Paths.State, m.Identity, before, after)
+		}
+		fallthrough
+	case "bootstrap-routes":
+		_, err := worker.MigrateBootstrapRoutes(ctx, m.Paths.State, m.Identity, before, after, id)
+		return err
+	case "bootstrap-limits":
+		_, err := worker.MigrateBootstrapLimits(ctx, m.Paths.State, m.Identity, before, after, id)
+		return err
+	default:
+		return fmt.Errorf("unsupported bootstrap policy operation")
+	}
+}
+
 func (i managedInstaller) requireBootstrapLimitsCapability(ctx context.Context, d *safefs.Directory, m ManagedManifest, required bool) error {
 	present, err := worker.BootstrapLimitsRequired(m.Paths.State)
 	if err != nil {
@@ -105,18 +185,7 @@ func managedBootstrapLimitsPair(d *safefs.Directory, j managedJournal, after Run
 func (i managedInstaller) probeBootstrapLimits(ctx context.Context, d *safefs.Directory, m ManagedManifest) error {
 	// All future executables opening a migrated store need this capability,
 	// including retained recovery helpers and later compatible artifact updates.
-	probe := i.bootstrapLimitsProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-bootstrap-limits-probe")
-		}
-	}
-	for _, binary := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-		if err := probe(ctx, d, binary.name, binary.hash); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capabilityProbe("__managed-bootstrap-limits-probe", i.bootstrapLimitsProbe).checkPair(ctx, d, m)
 }
 
 // MigrateBootstrapLimits preserves the original reservation and account owners;

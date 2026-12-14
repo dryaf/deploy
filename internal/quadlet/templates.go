@@ -129,7 +129,7 @@ Timezone={{ quote .Timezone }}
 ReadOnly=true
 {{- end }}
 {{- if .HealthCmd }}
-HealthCmd={{ quote .HealthCmd }}
+HealthCmd={{ literal .HealthCmd }}
 HealthInterval=60s
 HealthRetries=3
 HealthTimeout=5s

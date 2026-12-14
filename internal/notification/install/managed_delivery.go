@@ -259,70 +259,29 @@ func (i managedInstaller) probeDelivery(ctx context.Context, d *safefs.Directory
 		return err
 	}
 	if c.Telegram != nil && m.RecoveryCommitHash != "" {
-		probe := i.telegramHandoffProbe
-		if probe == nil {
-			probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-				return probeManagedCapability(ctx, d, name, hash, "__managed-telegram-handoff-probe")
-			}
-		}
-		for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-			if err := probe(ctx, d, p.name, p.hash); err != nil {
-				return err
-			}
+		if err := capabilityProbe("__managed-telegram-handoff-probe", i.telegramHandoffProbe).checkPair(ctx, d, m); err != nil {
+			return err
 		}
 	}
 	if c.Worker.Interaction != nil {
-		probe := i.commandProbe
-		if probe == nil {
-			probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-				return probeManagedCapability(ctx, d, name, hash, "__managed-commands-probe")
-			}
-		}
-		for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-			if err := probe(ctx, d, p.name, p.hash); err != nil {
-				return err
-			}
+		if err := capabilityProbe("__managed-commands-probe", i.commandProbe).checkPair(ctx, d, m); err != nil {
+			return err
 		}
 	}
 	if c.LEDSocket != "" {
-		probe := i.ledDeliveryProbe
-		if probe == nil {
-			probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-				return probeManagedCapability(ctx, d, name, hash, "__managed-led-delivery-probe")
-			}
-		}
-		for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-			if err := probe(ctx, d, p.name, p.hash); err != nil {
-				return err
-			}
+		if err := capabilityProbe("__managed-led-delivery-probe", i.ledDeliveryProbe).checkPair(ctx, d, m); err != nil {
+			return err
 		}
 	}
 	if m.DeliveryRecovery != nil {
 		if err := i.probeCommandRecovery(ctx, d, m); err != nil {
 			return err
 		}
-		probe := i.deliveryRecoveryProbe
-		if probe == nil {
-			probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-				return probeManagedCapability(ctx, d, name, hash, "__managed-delivery-recovery-probe")
-			}
-		}
-		for _, p := range []struct{ name, hash string }{{"releases/" + m.Revision + "/deploy", m.BinaryHash}, {managedHelperName(m), m.HelperHash}} {
-			if err := probe(ctx, d, p.name, p.hash); err != nil {
-				return err
-			}
+		if err := capabilityProbe("__managed-delivery-recovery-probe", i.deliveryRecoveryProbe).checkPair(ctx, d, m); err != nil {
+			return err
 		}
 	}
-	probe := i.deliveryProbe
-	if probe == nil {
-		probe = func(ctx context.Context, d *safefs.Directory, name, hash string) error {
-			return probeManagedCapability(ctx, d, name, hash, "__managed-delivery-probe")
-		}
-	}
-	if err := probe(ctx, d, "releases/"+m.Revision+"/deploy", m.BinaryHash); err != nil {
-		return err
-	}
-	return probe(ctx, d, managedHelperName(m), m.HelperHash)
+	return capabilityProbe("__managed-delivery-probe", i.deliveryProbe).checkPair(ctx, d, m)
 }
 
 func (i managedInstaller) inspectDelivery(ctx context.Context, m ManagedManifest, allowStale bool) error {

@@ -258,7 +258,7 @@ func migrateBootstrapPolicy(ctx context.Context, state string, id protocol.Ident
 			}
 			return current.Receipt, s.Close()
 		}
-		s, err = openStoreWithBootstrapTransitions(state, before, false, nil, true, id, "", &b, nil, current)
+		s, err = openStore(state, before, storeAdmission{expected: id, bootstrap: &b, limits: current})
 	} else {
 		if current != nil {
 			if !current.Complete || protocol.Hash(current.Receipt.After) != protocol.Hash(before) {

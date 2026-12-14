@@ -32,13 +32,13 @@ func TestCommandDeliveryTimingRetainsObservationsAcrossBudgetChanges(t *testing.
 	for cycle := range 4 {
 		after := before
 		after.Producers = append([]Enrollment(nil), before.Producers...)
-		migrate := MigrateCommandDeliveryFreshness
+		migrate := CommandDeliveryFreshness.Migrate
 		if cycle == 1 {
 			after.Producers[0].MaxMessages += 10
-			migrate = MigrateCommandDeliveryProducerPolicy
+			migrate = CommandDeliveryProducerPolicy.Migrate
 		} else if cycle == 2 {
 			after.MaxMessages += 10
-			migrate = MigrateCommandDeliveryLimits
+			migrate = CommandDeliveryLimits.Migrate
 		} else {
 			after.Producers[0].MaxSilenceSeconds += 10
 			after.Producers[0].MaxEvidenceSeconds += 100
@@ -88,12 +88,12 @@ func TestCommandDeliveryTimingRefusesOtherPolicyBeforeRetainingIntent(t *testing
 			case "global-budget":
 				after.MaxMessages++
 			}
-			if err := PreflightCommandDeliveryFreshness(ctx, path, id, before, after, head); err == nil {
+			if err := CommandDeliveryFreshness.Preflight(ctx, path, id, before, after, head); err == nil {
 				t.Fatal("unrelated policy accepted")
 			}
 			op, err := safefs.NewID("n")
 			must(t, err)
-			if _, err = MigrateCommandDeliveryFreshness(ctx, path, id, before, after, op, head); err == nil {
+			if _, err = CommandDeliveryFreshness.Migrate(ctx, path, id, before, after, op, head); err == nil {
 				t.Fatal("unrelated policy migrated")
 			}
 			if _, err = os.Stat(filepath.Join(path, enrolledLimitsFile)); !os.IsNotExist(err) {

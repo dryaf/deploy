@@ -32,15 +32,15 @@ func TestDeliveryRoutesRequireSettledQueueAndRetainHistory(t *testing.T) {
 					after.Routes[name] = route
 				}
 				pending := state == "waiting_status" || state == "queued" || state == "retry" || state == "sending"
-				preflight, migrate := PreflightDeliveryRoutes, MigrateDeliveryRoutes
+				preflight, migrate := DeliveryRoutes.Preflight, DeliveryRoutes.Migrate
 				if destination {
-					preflight, migrate = PreflightDeliveryProviders, MigrateDeliveryProviders
+					preflight, migrate = DeliveryProviders.Preflight, DeliveryProviders.Migrate
 					after = before
 				}
-				reviewErr := preflight(ctx, path, id, before, after)
+				reviewErr := preflight(ctx, path, id, before, after, "")
 				op, err := safefs.NewID("n")
 				must(t, err)
-				_, err = migrate(ctx, path, id, before, after, op)
+				_, err = migrate(ctx, path, id, before, after, op, "")
 				if pending {
 					if reviewErr == nil || err == nil {
 						t.Fatal("pending message retargeted")
@@ -91,9 +91,9 @@ func TestDeliveryRoutesResumeAcrossProducerAndBudgetChanges(t *testing.T) {
 			if !errors.Is(err, lost) {
 				t.Fatal(err)
 			}
-			receipt, err := MigrateDeliveryRoutes(ctx, path, id, before, after, op)
+			receipt, err := DeliveryRoutes.Migrate(ctx, path, id, before, after, op, "")
 			must(t, err)
-			again, err := MigrateDeliveryRoutes(ctx, path, id, before, after, op)
+			again, err := DeliveryRoutes.Migrate(ctx, path, id, before, after, op, "")
 			must(t, err)
 			if protocol.Hash(receipt) != protocol.Hash(again) {
 				t.Fatal("retry changed receipt")
@@ -102,20 +102,20 @@ func TestDeliveryRoutesResumeAcrossProducerAndBudgetChanges(t *testing.T) {
 			quota.MaxMessages++
 			op, err = safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateDeliveryLimits(ctx, path, id, after, quota, op)
+			_, err = DeliveryLimits.Migrate(ctx, path, id, after, quota, op, "")
 			must(t, err)
 			timing := quota
 			timing.Producers = append([]Enrollment(nil), quota.Producers...)
 			timing.Producers[0].MaxSilenceSeconds++
 			op, err = safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateDeliveryProducerPolicy(ctx, path, id, quota, timing, op)
+			_, err = DeliveryProducerPolicy.Migrate(ctx, path, id, quota, timing, op, "")
 			must(t, err)
 			final := timing
 			final.Routes = before.Routes
 			op, err = safefs.NewID("n")
 			must(t, err)
-			_, err = MigrateDeliveryRoutes(ctx, path, id, timing, final, op)
+			_, err = DeliveryRoutes.Migrate(ctx, path, id, timing, final, op, "")
 			must(t, err)
 			s, err := OpenManagedDelivery(path, final, id, revision, owner, protocol.Hash(owner), protocol.Hash("activation"))
 			must(t, err)

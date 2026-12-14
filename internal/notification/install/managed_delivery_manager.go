@@ -60,6 +60,7 @@ func (u userDeliveryInspector) snapshot(ctx context.Context, m ManagedManifest, 
 		}
 		p[k] = v
 	}
+	normalizeSystemctlEmptyArrays(p)
 	if len(p) != len(keys) {
 		return nil, 0, fmt.Errorf("incomplete delivery manager property set")
 	}

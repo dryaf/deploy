@@ -33,8 +33,13 @@ func main(){
   body,e:=os.ReadFile(path);if e!=nil||fmt.Sprintf("%x",sha256.Sum256(body))!=want{panic("artifact transfer changed")}
   info,e:=os.Stat(path);if e!=nil||info.Mode().Perm()!=0700{panic("unsafe transfer permissions")}
  }
+ if r["action"]=="status" {
+  if r["helper_sha256"]==""{panic("missing helper binding")}
+  if r["worker"]=="backup-worker"{os.Exit(1)}
+ }
  code:="ok";if r["action"]=="plan"{code="policy_changed"};if r["server"]=="invalid"{code="operation_failed"}
- out,_:=json.Marshal(map[string]any{"version":1,"state":"configured","code":code,"next":"verified transferred artifacts"})
+ state:="configured"; if r["action"]=="status"{state=r["worker"].(string)}
+ out,_:=json.Marshal(map[string]any{"version":1,"state":state,"code":code,"next":"verified transferred artifacts"})
  binary.BigEndian.PutUint32(h[:],uint32(len(out)));os.Stdout.Write(h[:]);os.Stdout.Write(out)
 }`
 	file := filepath.Join(dir, "main.go")
@@ -52,10 +57,12 @@ func main(){
 		t.Fatal(err)
 	}
 	helper := Artifact{helperFile, inputDigest(raw)}
-	shim := []byte("#!/bin/sh\nfor argument do selected=$argument; done\nexec /bin/sh -c \"$selected\"\n")
+	shim := []byte("#!/bin/sh\necho x >> \"$CONTROL_CALLS\"\nfor argument do selected=$argument; done\nexec /bin/sh -c \"$selected\"\n")
 	if err = os.WriteFile(filepath.Join(dir, "ssh"), shim, 0700); err != nil {
 		t.Fatal(err)
 	}
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("CONTROL_CALLS", calls)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("DEPLOY_CONTROL_SIGNAL_ARTIFACT", "/must-not-be-inherited")
 	t.Setenv("DEPLOY_CONTROL_LED_ARTIFACT", "/must-not-be-inherited")
@@ -91,4 +98,43 @@ func main(){
 	if _, err := (SSHController{}).Apply(context.Background(), server, helper, r); err == nil {
 		t.Fatal("plan failure hidden by transport")
 	}
+
+	t.Run("one transfer and independent replies", func(t *testing.T) {
+		before, _ := os.ReadFile(calls)
+		var queries []*statusQuery
+		for _, kind := range []string{"notification-worker", "backup-worker", "monitor-worker"} {
+			req := ControlRequest{Version: 1, Server: "pi", Action: "status", Worker: kind, Facts: TargetFacts{Arch: runtime.GOARCH}}
+			queries = append(queries, &statusQuery{helper, req, &workerStatus{kind: kind}})
+		}
+		CLI{}.runStatusQueries(t.Context(), server, queries)
+		after, _ := os.ReadFile(calls)
+		if string(after) != string(before)+"x\n" {
+			t.Fatal("expected one SSH call", string(after))
+		}
+		for i, q := range queries {
+			if i == 1 {
+				if q.into.err == nil {
+					t.Fatal("failed process passed")
+				}
+				continue
+			}
+			if q.into.err != nil || q.into.result.State != q.request.Worker {
+				t.Fatal(q.into.err, q.into.result)
+			}
+		}
+		// An incompatible digest must never borrow the first helper.
+		queries[1].helper.SHA256 = inputDigest([]byte("other"))
+		CLI{}.runStatusQueries(t.Context(), server, queries)
+		if queries[1].into.err == nil || queries[2].into.err != nil {
+			t.Fatal("mismatched digest accepted or sibling lost")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		before, _ = os.ReadFile(calls)
+		CLI{}.runStatusQueries(ctx, server, queries)
+		after, _ = os.ReadFile(calls)
+		if string(after) != string(before) || queries[0].into.err != context.Canceled {
+			t.Fatal("cancelled refresh ran SSH")
+		}
+	})
 }

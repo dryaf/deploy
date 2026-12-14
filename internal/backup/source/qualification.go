@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dryaf/deploy/internal/config"
@@ -48,7 +50,11 @@ func QualifyRestrictedSource(source WorkerSource, policy config.WorkerTimeouts) 
 	}
 	defer connection.Close()
 	_ = connection.SetDeadline(time.Now().Add(30 * time.Second))
-	cc, channels, requests, err := ssh.NewClientConn(connection, address, &ssh.ClientConfig{User: source.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: callback})
+	algorithms, err := pinnedHostKeyAlgorithms(source.KnownHosts, address, connection.RemoteAddr(), callback)
+	if err != nil {
+		return err
+	}
+	cc, channels, requests, err := ssh.NewClientConn(connection, address, &ssh.ClientConfig{User: source.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: callback, HostKeyAlgorithms: algorithms})
 	if err != nil {
 		return fmt.Errorf("restriction test authentication failed")
 	}
@@ -107,4 +113,54 @@ func QualifyRestrictedSource(source WorkerSource, policy config.WorkerTimeouts) 
 		}
 	}
 	return nil
+}
+
+// OpenSSH prefers host keys present in known_hosts. Go's SSH client instead
+// negotiates its default preference (often ECDSA), which can reject a correctly
+// pinned Ed25519 server that also offers ECDSA. Negotiate only trusted key types;
+// the original callback still verifies the actual key, revocation and certificates.
+func pinnedHostKeyAlgorithms(path, address string, remote net.Addr, callback ssh.HostKeyCallback) ([]string, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("pinned source host key unavailable")
+	}
+	types := map[string]bool{}
+	certAuthority := false
+	for len(contents) > 0 {
+		marker, _, key, _, rest, err := ssh.ParseKnownHosts(contents)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("pinned source host key invalid")
+		}
+		contents = rest
+		// The callback supplies hostname matching, including hashed hostnames,
+		// wildcard/negated patterns and non-default ports, and excludes revocations.
+		if marker == "revoked" || callback(address, remote, key) != nil {
+			continue
+		}
+		if marker == "cert-authority" {
+			certAuthority = true
+		} else {
+			types[key.Type()] = true
+		}
+	}
+	var algorithms []string
+	for _, algorithm := range ssh.SupportedAlgorithms().HostKeys {
+		keyType := algorithm
+		switch algorithm {
+		case ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512:
+			keyType = ssh.KeyAlgoRSA
+		case ssh.CertAlgoRSASHA256v01, ssh.CertAlgoRSASHA512v01:
+			keyType = ssh.CertAlgoRSAv01
+		}
+		if types[keyType] || certAuthority && strings.Contains(algorithm, "-cert-") {
+			algorithms = append(algorithms, algorithm)
+		}
+	}
+	if len(algorithms) == 0 {
+		return nil, fmt.Errorf("no supported pinned source host key")
+	}
+	return algorithms, nil
 }

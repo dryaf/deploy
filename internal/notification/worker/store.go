@@ -93,7 +93,7 @@ func OpenVerification(path string, c Config) (*Store, error) {
 func (s *Store) VerificationOnly() bool { return s.verificationOnly }
 
 func openWithOwnershipFault(path string, c Config, create bool, fault func(string) error) (_ *Store, err error) {
-	return openStore(path, c, create, fault, false, protocol.Identity{}, "")
+	return openStore(path, c, storeAdmission{create: create, fault: fault})
 }
 
 // OpenManagedVerification refuses implicit schema upgrades. A managed service or
@@ -102,7 +102,7 @@ func OpenManagedVerification(path string, c Config, expected protocol.Identity) 
 	if !expected.Valid() {
 		return nil, fmt.Errorf("managed open requires a pinned worker identity")
 	}
-	s, err := openStore(path, c, false, nil, true, expected, "")
+	s, err := openStore(path, c, storeAdmission{expected: expected})
 	if err == nil {
 		s.verificationOnly = true
 	}
@@ -122,24 +122,45 @@ func OpenManagedRuntime(path string, c Config, expected protocol.Identity, revis
 	return s, err
 }
 
-func openStore(path string, c Config, create bool, fault func(string) error, requireCurrent bool, expected protocol.Identity, recoveryCommit string) (*Store, error) {
-	return openStoreWithBootstrap(path, c, create, fault, requireCurrent, expected, recoveryCommit, nil)
+// A managed open binds the exact identity and current schema. Bootstrap
+// creation and ordinary standalone opens keep their own initialization rules.
+type storeAdmission struct {
+	create         bool
+	fault          func(string) error
+	expected       protocol.Identity
+	recoveryCommit string
+	bootstrap      *GatewayBootstrap
+	enrollment     *bootstrapEnrollment
+	limits         *bootstrapLimits
+	enrolledPolicy *enrolledLimits
 }
 
-func openStoreWithBootstrap(path string, c Config, create bool, fault func(string) error, requireCurrent bool, expected protocol.Identity, recoveryCommit string, bootstrap *GatewayBootstrap) (*Store, error) {
-	return openStoreWithBootstrapEnrollment(path, c, create, fault, requireCurrent, expected, recoveryCommit, bootstrap, nil)
+func (a storeAdmission) validate() error {
+	if a.bootstrap != nil && (a.bootstrap.Identity != a.expected || !a.expected.Valid()) {
+		return fmt.Errorf("bootstrap identity mismatch")
+	}
+	if a.enrollment != nil || a.limits != nil {
+		if a.bootstrap == nil || a.create || a.enrollment != nil && a.limits != nil {
+			return fmt.Errorf("one bootstrap transition requires an existing bootstrap")
+		}
+	}
+	if a.enrolledPolicy != nil || a.recoveryCommit != "" {
+		if a.create || !a.expected.Valid() || a.bootstrap != nil || a.enrolledPolicy != nil && a.recoveryCommit != "" {
+			return fmt.Errorf("one managed transition requires an existing enrolled identity")
+		}
+	}
+	if a.expected != (protocol.Identity{}) && (!a.expected.Valid() || a.create && a.bootstrap == nil) {
+		return fmt.Errorf("invalid store identity binding")
+	}
+	return nil
 }
 
-func openStoreWithBootstrapEnrollment(path string, c Config, create bool, fault func(string) error, requireCurrent bool, expected protocol.Identity, recoveryCommit string, bootstrap *GatewayBootstrap, enrollment *bootstrapEnrollment) (_ *Store, err error) {
-	return openStoreWithBootstrapTransitions(path, c, create, fault, requireCurrent, expected, recoveryCommit, bootstrap, enrollment, nil)
-}
-
-func openStoreWithBootstrapTransitions(path string, c Config, create bool, fault func(string) error, requireCurrent bool, expected protocol.Identity, recoveryCommit string, bootstrap *GatewayBootstrap, enrollment *bootstrapEnrollment, limits *bootstrapLimits) (_ *Store, err error) {
-	return openStoreWithPolicyTransitions(path, c, create, fault, requireCurrent, expected, recoveryCommit, bootstrap, enrollment, limits, nil)
-}
-
-func openStoreWithPolicyTransitions(path string, c Config, create bool, fault func(string) error, requireCurrent bool, expected protocol.Identity, recoveryCommit string, bootstrap *GatewayBootstrap, enrollment *bootstrapEnrollment, limits *bootstrapLimits, enrolledPolicy *enrolledLimits) (_ *Store, err error) {
-	if bootstrap != nil {
+func openStore(path string, c Config, a storeAdmission) (_ *Store, err error) {
+	if err = a.validate(); err != nil {
+		return nil, err
+	}
+	requireCurrent := !a.create && a.expected != (protocol.Identity{})
+	if a.bootstrap != nil {
 		err = c.ValidateBootstrap()
 	} else {
 		err = c.Validate()
@@ -151,7 +172,7 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: d, config: c, now: time.Now, ownershipFault: fault, verificationOnly: recoveryCommit != "", recoveryCommitHash: recoveryCommit}
+	s := &Store{dir: d, config: c, now: time.Now, ownershipFault: a.fault, verificationOnly: a.recoveryCommit != "", recoveryCommitHash: a.recoveryCommit}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -165,14 +186,14 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 	if !ok || st.Uid != uint32(os.Getuid()) || info.Mode().Perm() != 0700 {
 		return nil, fmt.Errorf("state directory must be owned and private")
 	}
-	if bootstrap != nil {
+	if a.bootstrap != nil {
 		var retained GatewayBootstrap
-		if err = d.ReadJSON("bootstrap.json", &retained); err != nil || protocol.Hash(retained) != protocol.Hash(bootstrap) || bootstrap.validate() != nil {
+		if err = d.ReadJSON("bootstrap.json", &retained); err != nil || protocol.Hash(retained) != protocol.Hash(a.bootstrap) || a.bootstrap.validate() != nil {
 			return nil, fmt.Errorf("unbound gateway reservation changed or unavailable")
 		}
 		s.verificationOnly = true
 	}
-	if create {
+	if a.create {
 		// Exclusively claim the instance inode. Reopening or retrying a failed
 		// initialization must never replace a missing live worker's lock.
 		for _, name := range []string{"state.db", "identity.json"} {
@@ -205,15 +226,15 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 	if err != nil {
 		return nil, err
 	}
-	enrolledTransition, e := checkEnrolledLimitsAdmission(d, c, enrolledPolicy)
+	enrolledTransition, e := checkEnrolledLimitsAdmission(d, c, a.enrolledPolicy)
 	if e != nil {
 		return nil, e
 	}
-	limitsTransition, limitsErr := checkBootstrapLimitsAdmission(d, c, bootstrap, limits)
+	limitsTransition, limitsErr := checkBootstrapLimitsAdmission(d, c, a.bootstrap, a.limits)
 	if limitsErr != nil {
 		return nil, limitsErr
 	}
-	bootstrapTransition, admissionErr := checkBootstrapEnrollmentAdmission(d, c, bootstrap, enrollment)
+	bootstrapTransition, admissionErr := checkBootstrapEnrollmentAdmission(d, c, a.bootstrap, a.enrollment)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -231,21 +252,21 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		}
 	}
 	var recoveryProof RecoveryCheckpointProof
-	if recoveryCommit != "" {
-		if err = absentOriginalFile(d, nextRecoveryName(recoveryCommit)); err != nil {
+	if a.recoveryCommit != "" {
+		if err = absentOriginalFile(d, nextRecoveryName(a.recoveryCommit)); err != nil {
 			return nil, fmt.Errorf("next recovery is prepared: %w", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		s.recoveryPublication, recoveryProof, err = verifyCompletedPublication(ctx, d, s.lease, c, recoveryCommit)
+		s.recoveryPublication, recoveryProof, err = verifyCompletedPublication(ctx, d, s.lease, c, a.recoveryCommit)
 		if err != nil {
 			return nil, err
 		}
-		if recoveryProof.After != expected {
+		if recoveryProof.After != a.expected {
 			return nil, fmt.Errorf("managed recovery identity mismatch")
 		}
 		s.recoveryProof = recoveryProof
-		want := RecoveryVerification{1, recoveryCommit, protocol.Hash(c), recoveryProof.Before, recoveryProof.After, true}
+		want := RecoveryVerification{1, a.recoveryCommit, protocol.Hash(c), recoveryProof.Before, recoveryProof.After, true}
 		for _, name := range []string{recoveryVerificationIntent, recoveryVerificationComplete} {
 			ok, e := verificationRecord(d, name, want)
 			if e != nil {
@@ -298,7 +319,7 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 	}
 	flags := os.O_RDWR
 	mode := uint32(0)
-	if create {
+	if a.create {
 		flags |= os.O_CREATE | os.O_EXCL
 		mode = 0600
 	}
@@ -336,9 +357,9 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		return nil, err
 	}
 	legacyOwnership := false
-	if create {
-		if bootstrap != nil {
-			s.identity = bootstrap.Identity
+	if a.create {
+		if a.bootstrap != nil {
+			s.identity = a.bootstrap.Identity
 		} else {
 			s.identity.Worker, err = safefs.NewID("n")
 			if err != nil {
@@ -366,8 +387,8 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		if _, err = tx.Exec("INSERT INTO metadata VALUES('identity',?)", string(b)); err != nil {
 			return nil, err
 		}
-		if bootstrap != nil {
-			if _, err = tx.Exec("INSERT INTO metadata VALUES('bootstrap',?)", protocol.Hash(bootstrap)); err != nil {
+		if a.bootstrap != nil {
+			if _, err = tx.Exec("INSERT INTO metadata VALUES('bootstrap',?)", protocol.Hash(a.bootstrap)); err != nil {
 				return nil, err
 			}
 		}
@@ -383,7 +404,7 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		if err = d.ReadJSON("identity.json", &s.identity); err != nil {
 			return nil, err
 		}
-		if requireCurrent && s.identity != expected {
+		if requireCurrent && s.identity != a.expected {
 			return nil, fmt.Errorf("managed worker identity changed")
 		}
 		var stored string
@@ -408,7 +429,7 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		if err = s.db.QueryRow("SELECT count(*) FROM metadata WHERE key='recovery'").Scan(&recovering); err != nil {
 			return nil, err
 		}
-		if recovering != 0 && recoveryCommit == "" {
+		if recovering != 0 && a.recoveryCommit == "" {
 			return nil, fmt.Errorf("restored database requires reconciliation")
 		}
 		if err = s.db.QueryRow("SELECT value FROM metadata WHERE key='identity'").Scan(&stored); err != nil {
@@ -422,8 +443,8 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 		if err = s.db.QueryRow("SELECT count(*) FROM producers").Scan(&count); err != nil {
 			return nil, err
 		}
-		if enrollment != nil {
-			if err = checkBootstrapEnrollmentRows(s.db, *enrollment); err != nil {
+		if a.enrollment != nil {
+			if err = checkBootstrapEnrollmentRows(s.db, *a.enrollment); err != nil {
 				return nil, err
 			}
 		} else if count != len(c.Producers) {
@@ -436,19 +457,19 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 			}
 		}
 	}
-	if bootstrap != nil {
+	if a.bootstrap != nil {
 		var pin string
-		if err = s.db.QueryRow("SELECT value FROM metadata WHERE key='bootstrap'").Scan(&pin); err != nil || pin != protocol.Hash(bootstrap) || s.identity != bootstrap.Identity {
+		if err = s.db.QueryRow("SELECT value FROM metadata WHERE key='bootstrap'").Scan(&pin); err != nil || pin != protocol.Hash(a.bootstrap) || s.identity != a.bootstrap.Identity {
 			return nil, fmt.Errorf("unbound gateway database reservation mismatch")
 		}
 	}
-	if err = checkEnrolledLimitsSQL(context.Background(), d, s.db, enrolledTransition, enrolledPolicy); err != nil {
+	if err = checkEnrolledLimitsSQL(context.Background(), d, s.db, enrolledTransition, a.enrolledPolicy); err != nil {
 		return nil, err
 	}
 	if enrolledTransition != nil && enrolledTransition.Receipt.Identity != s.identity {
 		return nil, fmt.Errorf("enrolled limits identity changed; recovery handoff required")
 	}
-	if err = checkBootstrapLimitsSQL(s.dir, s.db, limitsTransition, limits); err != nil {
+	if err = checkBootstrapLimitsSQL(s.dir, s.db, limitsTransition, a.limits); err != nil {
 		return nil, err
 	}
 	if limitsTransition != nil && limitsTransition.Receipt.Identity != s.identity {
@@ -477,12 +498,12 @@ func openStoreWithPolicyTransitions(path string, c Config, create bool, fault fu
 			return nil, fmt.Errorf("bootstrap enrollment receipt missing")
 		}
 	}
-	if recoveryCommit != "" {
+	if a.recoveryCommit != "" {
 		if err = verifyRecoveryRuntimeSQL(context.Background(), s.db, recoveryProof); err != nil {
 			return nil, err
 		}
 	}
-	if err = s.prepareOwnership(create, legacyOwnership); err != nil {
+	if err = s.prepareOwnership(a.create, legacyOwnership); err != nil {
 		return nil, err
 	}
 	if err = s.migrate(); err != nil {

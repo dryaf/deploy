@@ -13,7 +13,9 @@ import (
 type TransitionKind string
 
 const (
-	TransitionProducerPolicy        TransitionKind = "producer-policy"
+	TransitionProducerPolicy TransitionKind = "producer-policy"
+	// Route selection is planning-only. Keep existing route journals at v1.
+	TransitionDeliveryRoutes        TransitionKind = "delivery-routes"
 	TransitionSharedActivity        TransitionKind = "shared-activity"
 	TransitionEquivalentDeclaration TransitionKind = "equivalent-declaration"
 )
@@ -46,6 +48,8 @@ func selectSharedTransition(before, after config.DesiredWorkers, changes []Chang
 	}
 	p := SharedTransitionPlan{Family: family}
 	switch family {
+	case "routes":
+		p.Kind = TransitionDeliveryRoutes
 	case "producer":
 		p.Kind = TransitionProducerPolicy
 	case "activity":

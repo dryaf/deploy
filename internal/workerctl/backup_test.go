@@ -84,6 +84,12 @@ func TestCompileBackupProviderReferencesAreTargetLocal(t *testing.T) {
 
 type backupTestInspector struct{}
 
+type backupRecoveryInspector struct{ backupTestInspector }
+
+func (backupRecoveryInspector) Status(context.Context, config.ServerConfig, string, ResolvedPaths) (TargetStatus, error) {
+	return TargetStatus{}, fmt.Errorf("ordinary activity must not handle reconstructed state")
+}
+
 func (backupTestInspector) Inspect(_ context.Context, s config.ServerConfig) (TargetFacts, error) {
 	f := testFacts()
 	if s.Host == "example.com" {
@@ -222,5 +228,46 @@ func TestShortBackupPreflightsSourcesAndPinsArtifactsBeforeMutation(t *testing.T
 	}
 	if len(i.Plans) != 5 || i.Plans[4].Request.Operation != "adopt" || i.Plans[4].Request.Declaration.DesiredHash != first.Request.Declaration.DesiredHash || i.Plans[4].Request.Declaration.Sources["source"] != first.Request.Declaration.Sources["source"] {
 		t.Fatal("adoption bypassed source/artifact pins")
+	}
+	c.Inspector = backupRecoveryInspector{}
+	for _, action := range []string{"apply", "resume"} {
+		if err := c.Run(context.Background(), "backup-worker", []string{action, "--recover", "--fenced", "manager"}, options); err != nil {
+			t.Fatal(err)
+		}
+		r := i.Plans[len(i.Plans)-1].Request
+		if !r.Recover || !r.Fenced || r.Declaration.DesiredHash != first.Request.Declaration.DesiredHash || r.Sources[0].KnownHosts != first.Request.Sources[0].KnownHosts {
+			t.Fatal("recovery lost fencing or declaration/source authority")
+		}
+	}
+	if first.Request.Recover || first.Request.Fenced {
+		t.Fatal("ordinary apply gained recovery authority")
+	}
+}
+
+func TestBackupRecoveryOptionsRequireExplicitFencing(t *testing.T) {
+	for _, args := range [][]string{
+		{"apply", "--recover", "manager"}, {"apply", "--fenced", "manager"},
+		{"status", "--recover", "--fenced", "manager"}, {"adopt", "--recover", "--fenced", "manager"},
+	} {
+		if _, err := Parse(args, Options{}); err == nil {
+			t.Fatal("accepted invalid recovery", args)
+		}
+	}
+	for _, kind := range []string{"monitor-worker", "notification-worker"} {
+		err := (CLI{}).Run(context.Background(), kind, []string{"apply", "--recover", "--fenced", "manager"}, Options{})
+		if err == nil || !strings.Contains(err.Error(), "require backup-worker") {
+			t.Fatal("recovery crossed worker boundary", kind, err)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "server.yaml")
+	for _, policy := range []string{"      enabled: false\n", "      notifications: {enabled: true}\n"} {
+		body := strings.Replace(backupOnlyInventory, "      sources: [source]\n", "      sources: [source]\n"+policy, 1)
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := (CLI{}).Run(context.Background(), "backup-worker", []string{"apply", "--recover", "--fenced", "manager"}, Options{Inventory: file, DryRun: true})
+		if err == nil || !strings.Contains(err.Error(), "notifications disabled") {
+			t.Fatal("unsafe recovery policy admitted", err)
+		}
 	}
 }

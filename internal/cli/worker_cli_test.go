@@ -39,10 +39,24 @@ func TestDeclarativeWorkerCLIActualArguments(t *testing.T) {
 	helpCommand := exec.Command(binary, "--help")
 	helpCommand.Env = append(os.Environ(), "PATH="+dir)
 	help, err := helpCommand.CombinedOutput()
-	if err != nil || !strings.Contains(string(help), "Start with your Pi workers:") || !strings.Contains(string(help), "Applications:") || !strings.Contains(string(help), "help advanced") || strings.Contains(string(help), "recovery-publication-prepare") {
+	if err != nil || bytes.Count(help, []byte("\n")) > 21 || !strings.Contains(string(help), "Everyday commands:") || !strings.Contains(string(help), "help options") || !strings.Contains(string(help), "help advanced") || strings.Contains(string(help), "recovery-publication-prepare") {
 		t.Fatal("root help must group tasks and defer specialist detail", string(help), err)
 	}
 	file := filepath.Join(dir, "server.yaml")
+	sample, err := os.ReadFile("../../examples/workers/monitoring.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, sample, 0600); err != nil {
+		t.Fatal(err)
+	}
+	preview := exec.Command(binary, "workers", "setup", "--dry-run")
+	preview.Dir = dir
+	preview.Env = append(os.Environ(), "PATH="+dir)
+	previewOutput, err := preview.CombinedOutput()
+	if err != nil || !bytes.Contains(previewOutput, []byte("deploy@raspberrypi.local")) || bytes.Count(previewOutput, []byte("Signal account")) != 1 {
+		t.Fatal("quickstart preview", string(previewOutput), err)
+	}
 	body := `version: 3
 servers:
   manager:

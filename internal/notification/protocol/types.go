@@ -104,6 +104,12 @@ type Receipt struct {
 	Acceptance *Acceptance `json:"acceptance,omitempty"`
 }
 
+// ReceiptPage carries the ordered receipts and the cursor to acknowledge after saving them.
+type ReceiptPage struct {
+	Receipts []Receipt `json:"receipts"`
+	Cursor   Cursor    `json:"cursor"`
+}
+
 // OwnershipStatus is a scoped observation, never authority to activate or revoke.
 type OwnershipStatus struct {
 	Producer   Producer `json:"producer"`

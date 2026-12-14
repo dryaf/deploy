@@ -290,7 +290,15 @@ phase_checkpoint() { :; }
 db_fileop() {
  local uid=$1
  shift
- if (( uid > 0 )); then podman unshare "$@"; else "$@"; fi
+ if (( uid == 0 )); then
+  "$@"
+ elif [[ $1 == test ]]; then
+  # External test can misreport access to private files in a rootless namespace.
+  shift
+  podman unshare bash -c 'builtin test "$@"' -- "$@"
+ else
+  podman unshare "$@"
+ fi
 }
 db_check_path() {
  local uid=$1 path=$2

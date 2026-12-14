@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dryaf/deploy/internal/workerweb"
 )
@@ -27,7 +28,11 @@ func TestWebLocalOverviewMissingWorkersRemainUnknownWithoutSideEffects(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := collectLocalOverview(context.Background(), file, "pi", facts)
+	name, _, err := webDeclaration(file, "", facts)
+	if err != nil || name != "pi" {
+		t.Fatal("single web host", name, err)
+	}
+	v, err := collectLocalOverview(context.Background(), file, name, facts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,4 +65,27 @@ func TestWebLocalOverviewMissingWorkersRemainUnknownWithoutSideEffects(t *testin
 		t.Fatal("accepted another local account")
 	}
 	var _ workerweb.Snapshot = v
+}
+
+func TestWebTimerOnlyReportsAnObservedFutureRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, tc := range []struct {
+		state, stamp string
+		want         bool
+	}{
+		{"active", "Tue 2099-12-01 14:30:00 UTC", true},
+		{"inactive", "Tue 2099-12-01 14:30:00 UTC", false},
+		{"active", "n/a", false},
+		{"active", "Tue 2000-12-05 14:30:00 UTC", false},
+	} {
+		script := "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=" + tc.state + "\\nNextElapseUSecRealtime=" + tc.stamp + "\\n'\n"
+		if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		state, next := serviceStatus(t.Context(), "deploy-backup.timer")
+		if state != tc.state || (next != nil) != tc.want || next != nil && !next.After(time.Now()) {
+			t.Fatal(tc, state, next)
+		}
+	}
 }

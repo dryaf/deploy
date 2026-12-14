@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"text/tabwriter"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/dryaf/deploy/internal/process"
 	"github.com/dryaf/deploy/internal/ui"
 )
+
+const defaultRecoveryTimeout = 24 * time.Hour
 
 func RunCLI(args []string) error {
 	if len(args) == 0 {
@@ -160,7 +163,7 @@ func RunCLI(args []string) error {
 	if args[0] == "__signal_relay" {
 		return notification.RunSignalRelay()
 	}
-	if runtimeWorkerOperation(args[0]) {
+	if _, ok := runtimeWorkerFlags[args[0]]; ok {
 		return runWorkerOperation(args)
 	}
 	operation := args[0]
@@ -179,15 +182,22 @@ func RunCLI(args []string) error {
 	output := flags.String("output", "", "New local destination directory")
 	scan := flags.Bool("scan", false, "Read-only archive recovery scan")
 	apply := flags.Bool("apply", false, "Create a separate recovery catalog")
+	timeout := 2 * time.Minute
+	var artifacts string
+	if operation == "recover" {
+		flags.StringVar(&artifacts, "artifacts", "", "Use a temporary remote helper from this local artifact directory")
+		flags.DurationVar(&timeout, "timeout", defaultRecoveryTimeout, "Maximum duration of remote archive recovery")
+	}
 	nonce := flags.String("nonce", "", "Internal archive export request nonce")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if err := validateWorkerFlags(flags, operation, map[string]string{"list": "local archive json source instance generation limit cursor", "pull": "local archive source instance generation backup latest output", "recover": "local archive json scan apply state-dir", "__export": "local archive source instance generation backup latest nonce"}); err != nil {
-		return err
+	recoveryFlags := "local archive json scan apply state-dir"
+	if !*local {
+		recoveryFlags += " timeout artifacts"
 	}
-	if operation != "list" && operation != "pull" && operation != "recover" && operation != "__export" {
-		return fmt.Errorf("unknown backup-worker operation %q", operation)
+	if err := validateWorkerFlags(flags, operation, map[string]string{"list": "local archive json source instance generation limit cursor", "pull": "local archive source instance generation backup latest output", "recover": recoveryFlags, "__export": "local archive source instance generation backup latest nonce"}); err != nil {
+		return err
 	}
 	if *local && flags.NArg() != 0 {
 		return fmt.Errorf("--local cannot be combined with a worker name")
@@ -195,11 +205,14 @@ func RunCLI(args []string) error {
 	if !*local && flags.NArg() != 1 {
 		return fmt.Errorf("select a worker name or use --local --archive <path>")
 	}
+	if timeout <= 0 {
+		return fmt.Errorf("--timeout requires a positive duration and remote recovery")
+	}
 	if operation == "recover" && *scan == *apply {
 		return fmt.Errorf("recover requires exactly one of --scan and --apply")
 	}
 	if operation == "pull" || operation == "__export" {
-		if (*id == "") == !*latest {
+		if (*id != "") == *latest {
 			return fmt.Errorf("select exactly one of --backup and --latest")
 		}
 		if *latest && (*source == "" || *instance == "") {
@@ -208,6 +221,7 @@ func RunCLI(args []string) error {
 	}
 	filter := ArchiveFilter{*source, *instance, *generation}
 	var server config.ServerConfig
+	var declared *config.BackupDeclaration
 	if !*local {
 		selected, err := config.SelectServer(ui.InventoryPath(""), flags.Arg(0))
 		if err != nil {
@@ -217,15 +231,22 @@ func RunCLI(args []string) error {
 		if *archivePath == "" && server.BackupWorker != nil {
 			*archivePath = server.BackupWorker.Storage.Path
 		}
+		if (operation == "recover" || operation == "list" || operation == "pull") && *archivePath == "" && server.Desired != nil {
+			declared = server.Desired.Backup
+		}
 	}
-	if *archivePath == "" {
+	if *archivePath == "" && declared == nil {
 		return fmt.Errorf("archive path is required (worker storage.path or --archive)")
 	}
 	if operation == "recover" && *apply && *stateDir == "" {
 		return fmt.Errorf("recover --apply requires a new --state-dir on writable storage")
 	}
 	if ui.DryRun {
-		fmt.Printf("[DRY] %s archive %s; source connections, backup creation and notifications are not involved\n", operation, *archivePath)
+		path := *archivePath
+		if declared != nil {
+			path = declaredArchiveArgument(declared)
+		}
+		fmt.Printf("[DRY] %s archive %s; source connections, backup creation and notifications are not involved\n", operation, path)
 		return nil
 	}
 	if !*local {
@@ -236,7 +257,7 @@ func RunCLI(args []string) error {
 			}
 			return err
 		}
-		remoteArgs := []string{operation, "--local", "--archive", *archivePath}
+		remoteArgs := []string{operation, "--local"}
 		if *jsonOutput {
 			remoteArgs = append(remoteArgs, "--json")
 		}
@@ -261,10 +282,25 @@ func RunCLI(args []string) error {
 		if *apply {
 			remoteArgs = append(remoteArgs, "--apply", "--state-dir", *stateDir)
 		}
-		cmd := workerAdminCommand(server, remoteArgs)
+		if declared == nil {
+			remoteArgs = append(remoteArgs, "--archive", *archivePath)
+		}
+		var cmd *exec.Cmd
+		if artifacts == "" {
+			cmd = workerAdminCommandWithArchive(server, remoteArgs, declared)
+		} else {
+			artifact, err := remoteHelperArtifact(server, artifacts)
+			if err != nil {
+				return err
+			}
+			cmd, err = temporaryRecoveryCommand(server, artifact, remoteArgs, declared)
+			if err != nil {
+				return err
+			}
+		}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-		return process.Run(cmd, 2*time.Minute, 10*time.Second)
+		return process.Run(cmd, timeout, 10*time.Second)
 	}
 	archive, err := openBackupArchive(*archivePath)
 	if err != nil {
@@ -300,7 +336,7 @@ func RunCLI(args []string) error {
 		}
 		return err
 	case "recover":
-		list, err := archive.scan(100000)
+		list, control, err := archive.scanRecovery()
 		if err != nil {
 			return err
 		}
@@ -315,27 +351,7 @@ func RunCLI(args []string) error {
 				return err
 			}
 			defer state.Close()
-			if err = state.put("mode", "recovery"); err != nil {
-				return err
-			}
-			if control, err := archive.checkpoint(); err == nil {
-				if err = state.put("recovered_control", control); err != nil {
-					return err
-				}
-			} else {
-				list.Complete = false
-				list.Diagnostics = append(list.Diagnostics, "recovery control/pins unavailable; writes and retention remain disabled")
-			}
-			for _, receipt := range list.Entries {
-				data, _ := json.Marshal(receipt)
-				if _, err = state.db.Exec("INSERT INTO bundles(id,path,record) VALUES(?,?,?)", receipt.BackupID, receiptPath(receipt), string(data)); err != nil {
-					return err
-				}
-			}
-			if err = archive.syncVerificationStatuses(state); err != nil {
-				return err
-			}
-			if err = state.put("recovery_report", list); err != nil {
+			if err = state.importRecoveryCatalog(list, control); err != nil {
 				return err
 			}
 			if !*jsonOutput {
